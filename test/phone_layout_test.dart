@@ -10,6 +10,9 @@ import 'package:oscar_games/theme/app_theme.dart';
 import 'package:oscar_games/screens/home_screen.dart';
 import 'package:oscar_games/services/save_service.dart';
 import 'package:oscar_games/games/board_game/board_game_screen.dart';
+import 'package:oscar_games/games/bonk_blobs/bonk_blobs_game.dart';
+import 'package:oscar_games/games/bonk_blobs/bonk_blobs_screen.dart';
+import 'package:oscar_games/games/bonk_blobs/bonk_world.dart';
 import 'package:oscar_games/games/boost_ball/boost_ball_game.dart';
 import 'package:oscar_games/games/boost_ball/boost_ball_screen.dart';
 import 'package:oscar_games/games/boat_fishing/boat_fishing_screen.dart';
@@ -85,6 +88,14 @@ final _screens = <String, Widget Function()>{
     mode: OutplayMode.freeForAll,
     mapId: 'runway',
     bots: 9,
+  ),
+  'bonk_blobs': () => const BonkBlobsScreen(),
+  'bonk_blobs_solo': () => const BonkBlobsGameScreen(seed: 1),
+  'bonk_blobs_party': () => const BonkBlobsGameScreen(
+    seed: 1,
+    humans: 4,
+    bots: 2,
+    arena: BonkArena.donut,
   ),
   'pie_splat': () => const PieSplatScreen(),
   'pie_splat_game': () => const PieSplatGameScreen(seed: 1),

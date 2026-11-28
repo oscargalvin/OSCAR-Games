@@ -19,6 +19,7 @@ import '../games/outplay/outplay_screen.dart';
 import '../games/boost_ball/boost_ball_screen.dart';
 import '../games/zombie_attack/zombie_screen.dart';
 import '../games/pie_splat/pie_splat_screen.dart';
+import '../games/bonk_blobs/bonk_blobs_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -29,6 +30,23 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   late final List<GameInfo> games = [
+    GameInfo(
+      id: 'bonk_blobs',
+      title: 'Bonk Blobs',
+      subtitle: 'Bonk blobs into the sea',
+      description:
+          'One-tap party game! Your arrow spins round, tap to dash and bonk '
+          'the other blobs off the island. Play bots or up to 4 friends on '
+          'one phone.',
+      icon: Icons.bubble_chart_rounded,
+      color: AppTheme.purple,
+      secondaryColor: AppTheme.pink,
+      screenBuilder: () => const BonkBlobsScreen(),
+      minPlayers: 1,
+      maxPlayers: 4,
+      difficulty: 'Easy',
+      genre: 'Party',
+    ),
     GameInfo(
       id: 'pie_splat',
       title: 'Pie Party',
@@ -210,6 +228,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // Hand-picked tile colours so neighbouring games never clash.
   static const Map<String, Color> _tileColors = {
+    'bonk_blobs': Color(0xFFC9A7FF), // jelly grape
     'pie_splat': Color(0xFFFFB38A), // custard peach
     'outplay': Color(0xFF4FC3F7), // arena blue
     'zombie_attack': Color(0xFF4DD4AC), // zombie mint
@@ -248,6 +267,9 @@ class _HomeScreenState extends State<HomeScreen> {
       case 'outplay':
         final w = save.getHighScore('outplay');
         return w > 0 ? w : null;
+      case 'bonk_blobs':
+        final b = save.getHighScore('bonk_blobs');
+        return b > 0 ? b : null;
       case 'pie_splat':
         final p = save.getHighScore('pie_splat');
         return p > 0 ? p : null;
