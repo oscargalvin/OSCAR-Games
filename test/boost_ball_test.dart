@@ -523,6 +523,67 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  for (final size in [const Size(375, 667), const Size(740, 360)]) {
+    testWidgets('touch buttons are big, on screen and apart on $size', (
+      tester,
+    ) async {
+      await _phone(tester, size);
+      await tester.pumpWidget(
+        const MaterialApp(home: BoostBallGameScreen(mode: BoostMode.freePlay)),
+      );
+      final g = await tester.startGesture(const Offset(60, 200));
+      await tester.pump(const Duration(milliseconds: 50));
+      await g.up();
+      await tester.pump(const Duration(milliseconds: 50));
+      final screen = Offset.zero & size;
+      Rect box(String t) => tester.getRect(
+        find.ancestor(of: find.text(t), matching: find.byType(Listener)).first,
+      );
+      final jump = box('JUMP'), boost = box('BOOST');
+      final helper = tester.getRect(find.text('BALL HELPER ON'));
+      for (final r in [jump, boost, helper]) {
+        expect(
+          screen.contains(r.topLeft) && screen.contains(r.bottomRight),
+          isTrue,
+        );
+      }
+      expect(jump.width, greaterThanOrEqualTo(100));
+      expect(boost.width, greaterThanOrEqualTo(90));
+      expect(jump.overlaps(boost), isFalse);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  for (final helper in [true, false]) {
+    testWidgets('ball helper ${helper ? 'on' : 'off'}: wobbly steering', (
+      tester,
+    ) async {
+      await _phone(tester);
+      BoostBallSave.instance.helper = helper;
+      await tester.pumpWidget(
+        const MaterialApp(home: BoostBallGameScreen(mode: BoostMode.freePlay)),
+      );
+      // Thumb held a bit off to the side, like a kid's thumb on a phone.
+      final stick = await tester.startGesture(const Offset(80, 500));
+      await stick.moveBy(const Offset(30, -40));
+      var hitAt = -1;
+      for (var i = 0; i < 240; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        if (find.textContaining('KPH').evaluate().isNotEmpty) {
+          hitAt = i;
+          break;
+        }
+      }
+      await stick.up();
+      // ignore: avoid_print
+      print('helper $helper: hit at $hitAt');
+      if (helper) expect(hitAt, greaterThan(-1));
+      expect(find.text('BALL HELPER ${helper ? 'ON' : 'OFF'}'), findsOneWidget);
+      BoostBallSave.instance.helper = true;
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   test('hard bots beat easy bots', () {
     var hard = 0, easy = 0;
     for (var seed = 0; seed < 4; seed++) {

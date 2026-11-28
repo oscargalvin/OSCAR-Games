@@ -72,6 +72,11 @@ class _BoostBallGameScreenState extends State<BoostBallGameScreen>
   Offset? _stickStart;
   Offset _stickNow = Offset.zero;
   bool _boostHeld = false;
+  bool _usedKeys = false; // playing with a keyboard: no stick drawn
+  double _steerNow = 0; // touch steering, smoothed so it isn't twitchy
+  // Ball helper (touch only, not online): when you aren't steering hard,
+  // the car turns itself towards the ball.
+  bool _helper = BoostBallSave.instance.helper;
   final Set<LogicalKeyboardKey> _keys = {};
 
   final List<_Spark> _sparks = [];
@@ -155,7 +160,7 @@ class _BoostBallGameScreenState extends State<BoostBallGameScreen>
     _noteT = max(0, _noteT - dt);
     final net = _net;
     if (net != null) {
-      if (_ready) _readControls();
+      if (_ready) _readControls(dt);
       net.update(dt);
       for (final n in net.notes) {
         _note = n;
@@ -172,7 +177,7 @@ class _BoostBallGameScreenState extends State<BoostBallGameScreen>
         return;
       }
     } else {
-      _readControls();
+      _readControls(dt);
       _match.step(dt);
     }
     _handleEvents();
@@ -200,18 +205,32 @@ class _BoostBallGameScreenState extends State<BoostBallGameScreen>
     setState(() {});
   }
 
-  void _readControls() {
+  /// How far (in pixels) you drag the stick for full steering.
+  static const double kStickR = 70;
+
+  void _readControls([double dt = 1 / 60]) {
     final inp = _you.input;
     var steer = 0.0, throttle = 0.0;
     if (_stickStart != null) {
       final d = _stickNow - _stickStart!;
-      if (d.distance > 6) {
-        steer = (d.dx / 50).clamp(-1.0, 1.0);
-        throttle = (-d.dy / 50).clamp(-1.0, 1.0);
+      if (d.distance > 8) {
+        // A gentle curve: small drags steer a little, so you can drive
+        // straight without zig-zagging. Only a big drag is full lock.
+        final sx = (d.dx / kStickR).clamp(-1.0, 1.0);
+        steer = sx.sign * pow(sx.abs(), 1.6).toDouble();
+        throttle = (-d.dy / kStickR).clamp(-1.0, 1.0);
         // Touch help: any drag that isn't pulling back drives forward, so
         // you only have to think about steering.
-        if (_touchHelp && d.dy < 20) throttle = max(throttle, 0.9);
+        if (_touchHelp && d.dy < 25) throttle = max(throttle, 0.9);
       }
+      if (_touchHelp) steer = _steerHelp(steer);
+    }
+    if (_touchHelp) {
+      // Smooth the steering a little so a wobbly thumb doesn't wobble the car.
+      final k = min(1.0, dt * 14);
+      _steerNow += (steer - _steerNow) * k;
+      if (_stickStart == null) _steerNow = 0;
+      steer = _steerNow;
     }
     if (_keys.contains(LogicalKeyboardKey.arrowLeft) ||
         _keys.contains(LogicalKeyboardKey.keyA)) {
@@ -229,6 +248,7 @@ class _BoostBallGameScreenState extends State<BoostBallGameScreen>
         _keys.contains(LogicalKeyboardKey.keyS)) {
       throttle = -1;
     }
+    if (_keys.isNotEmpty) _usedKeys = true;
     inp
       ..steer = steer
       ..throttle = throttle
@@ -236,6 +256,25 @@ class _BoostBallGameScreenState extends State<BoostBallGameScreen>
           _boostHeld ||
           _keys.contains(LogicalKeyboardKey.shiftLeft) ||
           _keys.contains(LogicalKeyboardKey.shiftRight);
+  }
+
+  /// Ball helper: while you're not steering much, gently turn the car
+  /// towards where the ball is going, so it's easy to hit on a phone.
+  double _steerHelp(double steer) {
+    if (!_helper || _online) return steer;
+    final c = _you;
+    if (!c.grounded || c.upZ < 0.9) return steer; // not up walls
+    final b = _match.ball;
+    final tx = b.x + b.vx * 0.3 - c.x;
+    final ty = b.y + b.vy * 0.3 - c.y;
+    final fl = sqrt(c.fx * c.fx + c.fy * c.fy);
+    if (fl < 0.1 || tx * tx + ty * ty < 1) return steer;
+    final fx = c.fx / fl, fy = c.fy / fl;
+    final angle = atan2(fx * ty - fy * tx, fx * tx + fy * ty);
+    final auto = (-angle * 2.5).clamp(-1.0, 1.0);
+    // The harder you steer yourself, the less the helper does.
+    final mine = (steer.abs() / 0.6).clamp(0.0, 1.0);
+    return steer * mine + auto * (1 - mine);
   }
 
   void _updateCamera(double dt) {
@@ -424,6 +463,13 @@ class _BoostBallGameScreenState extends State<BoostBallGameScreen>
                     onPointerMove: (e) {
                       if (e.pointer == _stickPointer) {
                         _stickNow = e.localPosition;
+                        // Drag past the edge and the stick comes with
+                        // you, so turning the other way is quick.
+                        final d = _stickNow - _stickStart!;
+                        if (d.distance > kStickR * 1.3) {
+                          _stickStart =
+                              _stickNow - d / d.distance * kStickR * 1.3;
+                        }
                       }
                     },
                     onPointerUp: (e) => _release(e.pointer),
@@ -453,26 +499,32 @@ class _BoostBallGameScreenState extends State<BoostBallGameScreen>
                   top: 64,
                   child: SafeArea(child: _ballCamButton()),
                 ),
+                if (_touchHelp && !_online)
+                  Positioned(
+                    left: 8,
+                    top: 104,
+                    child: SafeArea(child: _helperButton()),
+                  ),
                 Positioned(
-                  right: 18,
-                  bottom: landscape ? 16 : 24,
-                  child: _jumpButton(),
+                  right: landscape ? 20 : 14,
+                  bottom: landscape ? 18 : 30,
+                  child: SafeArea(child: _jumpButton()),
                 ),
                 Positioned(
-                  right: landscape ? 104 : 112,
-                  bottom: landscape ? 28 : 40,
-                  child: _boostButton(),
+                  right: landscape ? 136 : 124,
+                  bottom: landscape ? 34 : 50,
+                  child: SafeArea(child: _boostButton()),
                 ),
-                if (_stickStart == null)
+                if (_stickStart == null && !_usedKeys)
                   Positioned(
                     left: 24,
-                    bottom: landscape ? 20 : 54,
+                    bottom: _restStickBottom(landscape) - 30,
                     child: const IgnorePointer(
                       child: Text(
-                        'Drag here: up to go, sideways to steer',
+                        'Drag to drive',
                         style: TextStyle(
-                          color: Colors.white54,
-                          fontWeight: FontWeight.w700,
+                          color: Colors.white60,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                     ),
@@ -519,6 +571,43 @@ class _BoostBallGameScreenState extends State<BoostBallGameScreen>
       _stickPointer = null;
       _stickStart = null;
     }
+  }
+
+  /// Where the faint resting stick sits (from the bottom of the screen).
+  double _restStickBottom(bool landscape) => landscape ? 70 : 110;
+
+  Widget _helperButton() {
+    return GestureDetector(
+      onTap: () {
+        setState(() => _helper = !_helper);
+        BoostBallSave.instance
+          ..helper = _helper
+          ..save();
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: _helper ? const Color(0xCC43A047) : Colors.black45,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.white54),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.sports_soccer, color: Colors.white, size: 16),
+            const SizedBox(width: 4),
+            Text(
+              _helper ? 'BALL HELPER ON' : 'BALL HELPER OFF',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _scoreBar() {
@@ -667,9 +756,10 @@ class _BoostBallGameScreenState extends State<BoostBallGameScreen>
   Widget _jumpButton() {
     return Listener(
       onPointerDown: (_) => _jump(),
+      behavior: HitTestBehavior.opaque,
       child: Container(
-        width: 84,
-        height: 84,
+        width: 104,
+        height: 104,
         decoration: BoxDecoration(
           color: const Color(0xFF43A047).withValues(alpha: 0.85),
           shape: BoxShape.circle,
@@ -678,13 +768,17 @@ class _BoostBallGameScreenState extends State<BoostBallGameScreen>
         child: const Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.keyboard_double_arrow_up_rounded, color: Colors.white),
+            Icon(
+              Icons.keyboard_double_arrow_up_rounded,
+              color: Colors.white,
+              size: 32,
+            ),
             Text(
               'JUMP',
               style: TextStyle(
                 color: Colors.white,
                 fontWeight: FontWeight.w900,
-                fontSize: 13,
+                fontSize: 16,
               ),
             ),
           ],
@@ -699,23 +793,24 @@ class _BoostBallGameScreenState extends State<BoostBallGameScreen>
       onPointerDown: (_) => _boostHeld = true,
       onPointerUp: (_) => _boostHeld = false,
       onPointerCancel: (_) => _boostHeld = false,
+      behavior: HitTestBehavior.opaque,
       child: SizedBox(
-        width: 76,
-        height: 76,
+        width: 96,
+        height: 96,
         child: Stack(
           alignment: Alignment.center,
           children: [
             SizedBox.expand(
               child: CircularProgressIndicator(
                 value: full,
-                strokeWidth: 6,
+                strokeWidth: 8,
                 backgroundColor: Colors.black38,
                 color: const Color(0xFFFFB300),
               ),
             ),
             Container(
-              width: 62,
-              height: 62,
+              width: 78,
+              height: 78,
               decoration: BoxDecoration(
                 color: (_boostHeld ? const Color(0xFFFF6D00) : kOrangeTeam)
                     .withValues(alpha: 0.85),
@@ -729,7 +824,7 @@ class _BoostBallGameScreenState extends State<BoostBallGameScreen>
                     style: TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w900,
-                      fontSize: 11,
+                      fontSize: 13,
                     ),
                   ),
                   Text(
@@ -737,7 +832,7 @@ class _BoostBallGameScreenState extends State<BoostBallGameScreen>
                     style: const TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w900,
-                      fontSize: 17,
+                      fontSize: 20,
                     ),
                   ),
                 ],
@@ -1074,7 +1169,7 @@ class _PitchPainter extends CustomPainter {
     }
     canvas.restore();
     _paintMiniMap(canvas, size);
-    _paintStick(canvas);
+    _paintStick(canvas, size);
     _paintMessages(canvas, size);
   }
 
@@ -1223,27 +1318,46 @@ class _PitchPainter extends CustomPainter {
     );
   }
 
-  void _paintStick(Canvas canvas) {
+  void _paintStick(Canvas canvas, Size size) {
+    const r = _BoostBallGameScreenState.kStickR;
     final start = s._stickStart;
-    if (start == null) return;
+    if (start == null) {
+      // A faint stick shows where to put your thumb.
+      if (s._usedKeys) return;
+      final landscape = size.width > size.height;
+      final rest = Offset(
+        24 + r,
+        size.height - s._restStickBottom(landscape) - r,
+      );
+      canvas.drawCircle(
+        rest,
+        r,
+        Paint()
+          ..color = Colors.white24
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3,
+      );
+      canvas.drawCircle(rest, 28, Paint()..color = Colors.white24);
+      return;
+    }
     canvas.drawCircle(
       start,
-      50,
+      r,
       Paint()
         ..color = Colors.white.withValues(alpha: 0.12)
         ..style = PaintingStyle.fill,
     );
     canvas.drawCircle(
       start,
-      50,
+      r,
       Paint()
-        ..color = Colors.white38
+        ..color = Colors.white54
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
+        ..strokeWidth = 3,
     );
     var d = s._stickNow - start;
-    if (d.distance > 50) d = d / d.distance * 50;
-    canvas.drawCircle(start + d, 22, Paint()..color = Colors.white60);
+    if (d.distance > r) d = d / d.distance * r;
+    canvas.drawCircle(start + d, 28, Paint()..color = Colors.white70);
   }
 
   void _paintMessages(Canvas canvas, Size size) {
