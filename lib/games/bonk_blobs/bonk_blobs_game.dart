@@ -146,7 +146,7 @@ class _BonkBlobsGameScreenState extends State<BonkBlobsGameScreen>
     final t = _touches[player]?[e.pointer];
     if (t == null) return;
     t.now = e.position;
-    if ((t.now - t.start).distance > 14) t.moved = true;
+    if ((t.now - t.start).distance > 10) t.moved = true;
     _updateWalk(player);
   }
 
@@ -167,7 +167,7 @@ class _BonkBlobsGameScreenState extends State<BonkBlobsGameScreen>
     return null;
   }
 
-  static const double _stickReach = 55;
+  static const double _stickReach = 40;
 
   Offset _stickVector(_Touch t) {
     final v = (t.now - t.start) / _stickReach;
@@ -325,7 +325,12 @@ class _BonkBlobsGameScreenState extends State<BonkBlobsGameScreen>
         Positioned(
           right: edge + pad.right,
           bottom: bottom,
-          child: IgnorePointer(child: _button(w.blobs[0], btn, 'TAP!')),
+          child: Listener(
+            key: const Key('bonk_dash'),
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (_) => _press(0),
+            child: _button(w.blobs[0], btn * 1.1, 'DASH'),
+          ),
         ),
       );
     } else {
@@ -409,7 +414,7 @@ class _BonkBlobsGameScreenState extends State<BonkBlobsGameScreen>
                     ),
                   ),
                   Text(
-                    out ? 'OUT' : 'DASH',
+                    out ? 'OUT' : (label == 'DASH' ? 'TAP!' : 'DASH'),
                     style: TextStyle(
                       color: kBonkInk.withValues(alpha: 0.75),
                       fontSize: size * 0.13,
@@ -917,31 +922,74 @@ class BonkPainter extends CustomPainter {
   late Offset _c;
   late double _s;
 
-  Offset _p(Offset world) => _c + world * _s;
+  /// How squashed the ground looks: we look at the island from an angle.
+  static const double tilt = 0.66;
+
+  /// How thick the island looks, in pixels.
+  double get _depth => _s * 0.16;
+
+  /// Height of the volcano cone, in pixels.
+  double get _coneH => _s * 0.3;
+
+  /// A point on the ground, on screen.
+  Offset _p(Offset world) => _c + Offset(world.dx * _s, world.dy * _s * tilt);
+
+  /// A point on the ground inside [_ground] drawing (before squashing).
+  Offset _g(Offset world) => _c + world * _s;
+
+  /// Draws flat things lying on the ground: circles become ovals.
+  void _ground(Canvas canvas, void Function() draw, {double drop = 0}) {
+    canvas.save();
+    canvas.translate(_c.dx, _c.dy + drop);
+    canvas.scale(1, tilt);
+    canvas.translate(-_c.dx, -_c.dy);
+    draw();
+    canvas.restore();
+  }
+
+  void _oval(Canvas canvas, Offset at, double r, Paint paint) {
+    canvas.drawOval(
+      Rect.fromCenter(center: at, width: r * 2, height: r * 2 * tilt),
+      paint,
+    );
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
     final availH = size.height - top - bottom;
-    _s = min(size.width, availH) / 2 * 0.9;
-    _c = Offset(size.width / 2, top + availH / 2);
+    _s = min(size.width / 2, availH / (2 * tilt + 0.16)) * 0.9;
+    _c = Offset(size.width / 2, top + availH / 2 - _depth / 2);
 
     _sea(canvas, size);
-    _island(canvas);
-    for (final p in world.powerUps) {
-      _powerUp(canvas, p);
-    }
-    for (final f in world.fireballs) {
-      _fireMarker(canvas, f);
-    }
     for (final s in world.splashes) {
       _splash(canvas, s);
     }
-    // Falling blobs first, so they look like they're below the island.
-    final order = [
-      ...world.blobs.where((b) => b.alive && b.falling >= 0),
-      ...world.blobs.where((b) => b.onIsland),
-    ];
-    for (final b in order) {
+    // Blobs falling off the back edge go behind the island.
+    final falling = world.blobs.where((b) => b.alive && b.falling >= 0);
+    for (final b in falling.where((b) => b.pos.dy < 0)) {
+      _blob(canvas, b);
+    }
+    _island(canvas);
+    _ground(canvas, () {
+      for (final f in world.fireballs) {
+        _fireMarker(canvas, f);
+      }
+    });
+    for (final p in world.powerUps) {
+      _powerUp(canvas, p);
+    }
+    // Things further back are drawn first, so nearer ones stand in front.
+    final standing = world.blobs.where((b) => b.onIsland).toList()
+      ..sort((a, b) => a.pos.dy.compareTo(b.pos.dy));
+    final cone = world.arena == BonkArena.volcano && !world.collapsed;
+    for (final b in standing.where((b) => !cone || b.pos.dy < 0)) {
+      _blob(canvas, b);
+    }
+    if (cone) _volcanoCone(canvas);
+    for (final b in standing.where((b) => cone && b.pos.dy >= 0)) {
+      _blob(canvas, b);
+    }
+    for (final b in falling.where((b) => b.pos.dy >= 0)) {
       _blob(canvas, b);
     }
     for (final f in world.fireballs) {
@@ -953,6 +1001,73 @@ class BonkPainter extends CustomPainter {
     for (final p in world.pops) {
       _pop(canvas, p);
     }
+  }
+
+  /// The side of the island, so it looks like a thick slab floating in
+  /// the sea.
+  void _islandSide(Canvas canvas, double r, Color side, Color dark) {
+    final d = _depth;
+    // Shadow on the sea.
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: _c + Offset(0, d * 1.3),
+        width: r * 2.1,
+        height: r * 2 * tilt * 1.05,
+      ),
+      Paint()..color = Colors.black.withValues(alpha: 0.25),
+    );
+    final body = Path()
+      ..addRect(Rect.fromLTRB(_c.dx - r, _c.dy, _c.dx + r, _c.dy + d))
+      ..addOval(
+        Rect.fromCenter(
+          center: _c + Offset(0, d),
+          width: r * 2,
+          height: r * 2 * tilt,
+        ),
+      );
+    canvas.drawPath(
+      body,
+      Paint()
+        ..shader = LinearGradient(
+          colors: [dark, side, side, dark],
+          stops: const [0, 0.3, 0.65, 1],
+        ).createShader(Rect.fromLTRB(_c.dx - r, 0, _c.dx + r, 1)),
+    );
+    // A darker band near the bottom, like rock or crust.
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: _c + Offset(0, d),
+        width: r * 2,
+        height: r * 2 * tilt,
+      ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = max(2, d * 0.12)
+        ..color = kBonkInk.withValues(alpha: 0.35),
+    );
+  }
+
+  /// The inside wall of a hole in the middle of the island.
+  void _holeWall(Canvas canvas, double hr, Color wall, Color bottom) {
+    _ground(canvas, () {
+      canvas.save();
+      canvas.clipPath(Path()..addOval(Rect.fromCircle(center: _c, radius: hr)));
+      canvas.drawCircle(_c, hr, Paint()..color = wall);
+      canvas.drawCircle(
+        _c + Offset(0, _depth / tilt),
+        hr,
+        Paint()..color = bottom,
+      );
+      canvas.restore();
+      canvas.drawCircle(
+        _c,
+        hr,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = max(2, hr * 0.06)
+          ..color = kBonkInk.withValues(alpha: 0.4),
+      );
+    });
   }
 
   // ---------------------------------------------------------- volcano art
@@ -992,7 +1107,6 @@ class BonkPainter extends CustomPainter {
       );
     }
 
-    final v = BonkWorld.volcanoRadius * _s;
     if (world.collapsed) {
       // A bubbling lava pit where the volcano used to be.
       final hole = world.holeNow * _s;
@@ -1001,7 +1115,17 @@ class BonkPainter extends CustomPainter {
         hole * 1.1,
         Paint()..color = const Color(0xFF2B2828),
       );
-      canvas.drawCircle(_c, hole, Paint()..color = const Color(0xFFFF6D00));
+      canvas.save();
+      canvas.clipPath(
+        Path()..addOval(Rect.fromCircle(center: _c, radius: hole)),
+      );
+      canvas.drawCircle(_c, hole, Paint()..color = const Color(0xFF3E3B3B));
+      canvas.drawCircle(
+        _c + Offset(0, _depth / tilt),
+        hole,
+        Paint()..color = const Color(0xFFFF6D00),
+      );
+      canvas.restore();
       for (var i = 0; i < 5; i++) {
         final t = (time * 0.7 + i / 5) % 1;
         final a = i * 2.4;
@@ -1014,24 +1138,74 @@ class BonkPainter extends CustomPainter {
             ..color = const Color(0xFFFFEB3B).withValues(alpha: 1 - t),
         );
       }
-      return;
     }
+  }
+
+  /// The volcano cone, standing up out of the island.
+  void _volcanoCone(Canvas canvas) {
+    final v = BonkWorld.volcanoRadius * _s;
+    final h = _coneH;
     final shake = world.rumbling
-        ? Offset(sin(time * 55), cos(time * 47)) * _s * 0.012
+        ? Offset(sin(time * 55), cos(time * 47)) * _s * 0.01
         : Offset.zero;
     final c = _c + shake;
-    // The volcano, seen from above: a rocky cone with a glowing crater.
-    canvas.drawCircle(
-      c + Offset(0, v * 0.12),
-      v,
-      Paint()..color = Colors.black26,
+    final topC = c - Offset(0, h);
+    final tw = v * 0.42;
+    final cone = Path()
+      ..moveTo(c.dx - v, c.dy)
+      ..quadraticBezierTo(
+        c.dx - v * 0.6,
+        c.dy - h * 0.55,
+        topC.dx - tw,
+        topC.dy,
+      )
+      ..lineTo(topC.dx + tw, topC.dy)
+      ..quadraticBezierTo(c.dx + v * 0.6, c.dy - h * 0.55, c.dx + v, c.dy)
+      ..arcTo(
+        Rect.fromCenter(center: c, width: v * 2, height: v * 2 * tilt),
+        0,
+        pi,
+        false,
+      )
+      ..close();
+    canvas.drawPath(
+      cone,
+      Paint()
+        ..shader = const LinearGradient(
+          colors: [Color(0xFF3E2723), Color(0xFF795548), Color(0xFF4E342E)],
+          stops: [0, 0.45, 1],
+        ).createShader(Rect.fromLTRB(c.dx - v, 0, c.dx + v, 1)),
     );
-    canvas.drawCircle(c, v, Paint()..color = const Color(0xFF5D4037));
-    canvas.drawCircle(c, v * 0.75, Paint()..color = const Color(0xFF795548));
+    // Lava dribbling down the front.
+    final drip = Paint()
+      ..strokeWidth = max(2, v * 0.12)
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0xFFFF6D00);
+    for (var i = 0; i < 4; i++) {
+      final x = (i - 1.5) / 1.5;
+      final from = topC + Offset(x * tw * 0.8, tw * tilt * 0.5);
+      final len = 0.45 + 0.25 * ((i * 37) % 5) / 5 + 0.05 * sin(time * 2 + i);
+      final to = Offset.lerp(
+        from,
+        c + Offset(x * v * 0.85, v * tilt * 0.5),
+        len,
+      )!;
+      canvas.drawLine(from, to, drip);
+    }
+    canvas.drawPath(
+      cone,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = max(2, v * 0.05)
+        ..color = kBonkInk.withValues(alpha: 0.6),
+    );
+    // Glowing crater.
     final hot = world.rumbling ? 1.0 : 0.6 + 0.2 * sin(time * 4);
-    canvas.drawCircle(
-      c,
-      v * 0.45,
+    _oval(canvas, topC, tw, Paint()..color = const Color(0xFF3E2723));
+    _oval(
+      canvas,
+      topC,
+      tw * 0.8,
       Paint()
         ..color = Color.lerp(
           const Color(0xFFBF360C),
@@ -1039,38 +1213,25 @@ class BonkPainter extends CustomPainter {
           hot,
         )!,
     );
-    canvas.drawCircle(
-      c,
-      v * 0.25,
+    _oval(
+      canvas,
+      topC,
+      tw * 0.45,
       Paint()..color = const Color(0xFFFFEB3B).withValues(alpha: hot),
     );
-    // Lava dribbles down the sides.
-    final drip = Paint()
-      ..strokeWidth = max(2, v * 0.1)
-      ..strokeCap = StrokeCap.round
-      ..color = const Color(0xFFFF6D00);
-    for (var i = 0; i < 5; i++) {
-      final a = i * pi * 2 / 5 + 0.4;
-      final dir = Offset(cos(a), sin(a));
-      canvas.drawLine(
-        c + dir * v * 0.45,
-        c + dir * v * (0.75 + 0.1 * sin(time + i)),
-        drip,
+    if (world.rumbling) {
+      // Glow above the crater.
+      canvas.drawCircle(
+        topC - Offset(0, tw * 0.6),
+        tw * (1.2 + 0.3 * sin(time * 20)),
+        Paint()..color = const Color(0x55FF9100),
       );
     }
-    canvas.drawCircle(
-      c,
-      v,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = max(2, v * 0.06)
-        ..color = kBonkInk.withValues(alpha: 0.6),
-    );
     // Smoke puffs.
     for (var i = 0; i < 3; i++) {
       final t = (time * 0.4 + i / 3) % 1;
       canvas.drawCircle(
-        c + Offset(sin(time + i) * v * 0.3, -v * 0.3 - t * v * 1.6),
+        topC + Offset(sin(time + i) * v * 0.3, -v * 0.2 - t * v * 1.6),
         v * (0.2 + t * 0.35),
         Paint()..color = Colors.grey.shade300.withValues(alpha: 0.45 * (1 - t)),
       );
@@ -1081,7 +1242,7 @@ class BonkPainter extends CustomPainter {
   void _fireMarker(Canvas canvas, Fireball f) {
     if (world.roundTime < f.launch) return;
     final t = ((world.roundTime - f.launch) / f.flight).clamp(0.0, 1.0);
-    final at = _p(f.target);
+    final at = _g(f.target);
     final r = (f.mega ? 0.2 : 0.16) * _s;
     canvas.drawCircle(
       at,
@@ -1111,8 +1272,8 @@ class BonkPainter extends CustomPainter {
 
   Offset _fireAt(Fireball f, double t) {
     final ground = Offset.lerp(Offset.zero, f.target, t)!;
-    final height = sin(pi * t) * (f.mega ? 0.7 : 0.55);
-    return _p(ground) - Offset(0, height * _s);
+    final height = sin(pi * t) * (f.mega ? 0.7 : 0.55) * _s + (1 - t) * _coneH;
+    return _p(ground) - Offset(0, height);
   }
 
   void _fireball(Canvas canvas, Fireball f) {
@@ -1140,17 +1301,20 @@ class BonkPainter extends CustomPainter {
     final t = b.age / 0.7;
     final at = _p(b.pos);
     final r = b.size * _s * (0.6 + t * 0.7);
-    canvas.drawCircle(
+    _oval(
+      canvas,
       at,
       r,
       Paint()..color = const Color(0xFFFF6D00).withValues(alpha: 0.7 * (1 - t)),
     );
-    canvas.drawCircle(
+    _oval(
+      canvas,
       at,
       r * 0.6,
       Paint()..color = const Color(0xFFFFEB3B).withValues(alpha: 0.8 * (1 - t)),
     );
-    canvas.drawCircle(
+    _oval(
+      canvas,
       at,
       r * 1.15,
       Paint()
@@ -1172,7 +1336,7 @@ class BonkPainter extends CustomPainter {
       final t = (time * 0.25 + i / 4) % 1;
       final r = world.islandRadius * _s * (1.05 + t * 0.8);
       ripple.color = light.withValues(alpha: 0.5 * (1 - t));
-      canvas.drawCircle(_c, r, ripple);
+      _oval(canvas, _c + Offset(0, _depth), r, ripple);
     }
   }
 
@@ -1183,11 +1347,20 @@ class BonkPainter extends CustomPainter {
         world.phase == BonkPhase.playing &&
         world.roundTime > BonkWorld.shrinkStart - 2 &&
         world.islandRadius > BonkWorld.minRadius;
-    canvas.drawCircle(
-      _c + Offset(0, _s * 0.05),
-      r,
-      Paint()..color = Colors.black.withValues(alpha: 0.3),
-    );
+    final (side, dark) = switch (world.arena) {
+      BonkArena.pizza => (const Color(0xFFD9A05B), const Color(0xFF8D5A26)),
+      BonkArena.ice => (const Color(0xFF90CAF9), const Color(0xFF42A5F5)),
+      BonkArena.donut => (const Color(0xFFC98B45), const Color(0xFF7B4A1C)),
+      BonkArena.volcano => (const Color(0xFF4E4545), const Color(0xFF221E1E)),
+    };
+    _islandSide(canvas, r, side, dark);
+    _ground(canvas, () => _islandTop(canvas, r, warn));
+    if (world.arena == BonkArena.donut) {
+      _holeWall(canvas, world.holeNow * _s, dark, seaColor(world.arena));
+    }
+  }
+
+  void _islandTop(Canvas canvas, double r, bool warn) {
     switch (world.arena) {
       case BonkArena.pizza:
         canvas.drawCircle(_c, r, Paint()..color = const Color(0xFFC68A3E));
@@ -1292,21 +1465,11 @@ class BonkPainter extends CustomPainter {
               ..color = sprinkles[i % 4],
           );
         }
-        // The hole.
         final hr = hole * _s;
         canvas.drawCircle(
           _c,
           hr * 1.12,
           Paint()..color = const Color(0xFFD7A15E),
-        );
-        canvas.drawCircle(_c, hr, Paint()..color = seaColor(world.arena));
-        canvas.drawCircle(
-          _c,
-          hr,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = max(2, hr * 0.08)
-            ..color = Colors.black.withValues(alpha: 0.3),
         );
     }
     if (warn) {
@@ -1326,9 +1489,15 @@ class BonkPainter extends CustomPainter {
 
   void _powerUp(Canvas canvas, PowerUp p) {
     final bob = sin(time * 4 + p.pos.dx * 10) * _s * 0.015;
-    final at = _p(p.pos) + Offset(0, bob);
     final r = _s * 0.07;
     final fade = p.age > 7 ? ((sin(time * 20) + 1) / 2) : 1.0;
+    _oval(
+      canvas,
+      _p(p.pos),
+      r * 0.9,
+      Paint()..color = Colors.black.withValues(alpha: 0.25 * fade),
+    );
+    final at = _p(p.pos) - Offset(0, r * 1.3) + Offset(0, bob);
     canvas.drawCircle(
       at,
       r * 1.3,
@@ -1357,7 +1526,7 @@ class BonkPainter extends CustomPainter {
   }
 
   void _splash(Canvas canvas, Splash s) {
-    final at = _p(s.pos);
+    final at = _p(s.pos) + Offset(0, _depth);
     final t = s.age / 0.9;
     final ring = Paint()
       ..style = PaintingStyle.stroke
@@ -1365,8 +1534,8 @@ class BonkPainter extends CustomPainter {
       ..color = (s.lava ? const Color(0xFFFFAB00) : Colors.white).withValues(
         alpha: 1 - t,
       );
-    canvas.drawCircle(at, _s * (0.05 + t * 0.2), ring);
-    canvas.drawCircle(at, _s * (0.02 + t * 0.1), ring);
+    _oval(canvas, at, _s * (0.05 + t * 0.2), ring);
+    _oval(canvas, at, _s * (0.02 + t * 0.1), ring);
     for (var i = 0; i < 8; i++) {
       final a = i * pi / 4;
       final d = _s * t * 0.18;
@@ -1390,7 +1559,21 @@ class BonkPainter extends CustomPainter {
       r *= 1 - t * 0.7;
       alpha = 1 - t * 0.6;
     }
-    final at = _p(b.pos);
+    var ground = _p(b.pos);
+    if (falling) {
+      // Sinking down past the side of the island.
+      ground += Offset(0, _depth * (b.falling / 0.7).clamp(0.0, 1.0) * 1.5);
+    }
+    // The blob stands on the ground.
+    final at = ground - Offset(0, r * 0.75);
+    if (!falling) {
+      _oval(
+        canvas,
+        ground + Offset(0, r * 0.1),
+        r * 0.95,
+        Paint()..color = Colors.black.withValues(alpha: 0.3),
+      );
+    }
 
     // Power aura.
     if (b.power == PowerKind.zoom) {
@@ -1414,35 +1597,39 @@ class BonkPainter extends CustomPainter {
       }
     }
 
-    // Arrow.
+    // Arrow, lying flat on the ground.
     if (!falling && world.phase != BonkPhase.matchOver) {
-      final dir = b.aim;
-      final side = Offset(-dir.dy, dir.dx);
-      final ready = b.cooldown <= 0;
-      final big = b.human ? 1.0 : 0.75;
-      final tip = at + dir * (r + _s * 0.14 * big + r * 0.2);
-      final base = at + dir * (r + _s * 0.025);
-      final half = _s * 0.055 * big;
-      final path = Path()
-        ..moveTo(tip.dx, tip.dy)
-        ..lineTo((base + side * half).dx, (base + side * half).dy)
-        ..lineTo((base - side * half).dx, (base - side * half).dy)
-        ..close();
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = (ready ? b.look.color : Colors.white).withValues(
-            alpha: ready ? 1 : 0.5,
-          ),
-      );
-      canvas.drawPath(
-        path,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = max(1.5, _s * 0.008)
-          ..strokeJoin = StrokeJoin.round
-          ..color = kBonkInk.withValues(alpha: ready ? 1 : 0.4),
-      );
+      final rr = b.radius * _s;
+      _ground(canvas, () {
+        final g = _g(b.pos);
+        final dir = b.aim;
+        final side = Offset(-dir.dy, dir.dx);
+        final ready = b.cooldown <= 0;
+        final big = b.human ? 1.0 : 0.75;
+        final tip = g + dir * (rr + _s * 0.17 * big + rr * 0.2);
+        final base = g + dir * (rr + _s * 0.03);
+        final half = _s * 0.065 * big;
+        final path = Path()
+          ..moveTo(tip.dx, tip.dy)
+          ..lineTo((base + side * half).dx, (base + side * half).dy)
+          ..lineTo((base - side * half).dx, (base - side * half).dy)
+          ..close();
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = (ready ? b.look.color : Colors.white).withValues(
+              alpha: ready ? 1 : 0.5,
+            ),
+        );
+        canvas.drawPath(
+          path,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = max(2, _s * 0.01)
+            ..strokeJoin = StrokeJoin.round
+            ..color = kBonkInk.withValues(alpha: ready ? 1 : 0.4),
+        );
+      });
     }
 
     // Speed lines when dashing.
@@ -1481,7 +1668,7 @@ class BonkPainter extends CustomPainter {
       _text(
         canvas,
         'P${b.index + 1}',
-        at + Offset(0, r * 1.55),
+        ground + Offset(0, r * 0.75),
         max(11, r * 0.6),
         Colors.white,
         outline: true,
@@ -1490,7 +1677,7 @@ class BonkPainter extends CustomPainter {
       _text(
         canvas,
         'YOU',
-        at + Offset(0, r * 1.55),
+        ground + Offset(0, r * 0.75),
         max(11, r * 0.6),
         Colors.white,
         outline: true,

@@ -220,7 +220,7 @@ class BonkWorld {
   static const double holeRadius = 0.24;
   static const double countdownTime = 2.4;
   static const double suddenDeath = 50;
-  static const double walkSpeed = 0.5;
+  static const double walkSpeed = 0.7;
   static const double volcanoRadius = 0.2;
   static const double firstEruption = 7;
   static const double eruptionGap = 10;
@@ -471,7 +471,21 @@ class BonkWorld {
     for (final b in blobs) {
       if (!b.onIsland || b.walk == Offset.zero) continue;
       final speed = walkSpeed * (b.power == PowerKind.burger ? 0.8 : 1);
-      b.pos += b.walk * speed * dt;
+      final next = b.pos + b.walk * speed * dt;
+      // Walking can't take you off the edge (or down a hole): you stop at
+      // the edge. Only bonks and fireballs knock you in.
+      if (onLand(next, b.radius * 0.6) || !onLand(b.pos, b.radius * 0.6)) {
+        b.pos = next;
+      } else {
+        // Slide along the edge instead of stopping dead.
+        final d = b.pos.distance;
+        if (d > 1e-6) {
+          final n = b.pos / d;
+          final along = b.walk - n * (b.walk.dx * n.dx + b.walk.dy * n.dy);
+          final slide = b.pos + along * speed * dt;
+          if (onLand(slide, b.radius * 0.6)) b.pos = slide;
+        }
+      }
     }
   }
 
