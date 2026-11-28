@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oscar_games/games/bonk_blobs/bonk_world.dart';
 
@@ -52,6 +54,44 @@ void main() {
     final v = b.vel;
     w.tap(0);
     expect(b.vel, v);
+  });
+
+  test('walking into someone never knocks them', () {
+    final w = BonkWorld(humans: 2, bots: 0, seed: 1);
+    while (w.phase == BonkPhase.countdown) {
+      w.step(1 / 60);
+    }
+    final a = w.blobs[0], b = w.blobs[1];
+    a.pos = const Offset(-0.3, 0);
+    b.pos = const Offset(0, 0);
+    w.setWalk(0, const Offset(1, 0));
+    for (var i = 0; i < 120; i++) {
+      w.step(1 / 60);
+    }
+    expect(b.pos.dx, closeTo(0, 0.01));
+    expect(b.vel.distance, lessThan(0.01));
+    expect(a.pos.dx, lessThan(-0.15));
+  });
+
+  test('the volcano erupts and collapses', () {
+    var booms = 0;
+    var collapsed = false;
+    for (var seed = 0; seed < 5 && !collapsed; seed++) {
+      final w = BonkWorld(
+        humans: 0,
+        bots: 4,
+        difficulty: 2,
+        arena: BonkArena.volcano,
+        seed: seed,
+      );
+      while (w.phase != BonkPhase.matchOver) {
+        w.step(1 / 60);
+        booms += w.boomsThisStep;
+        collapsed |= w.collapsed;
+      }
+    }
+    expect(booms, greaterThan(10));
+    expect(collapsed, isTrue);
   });
 
   test('a still human gets bonked off eventually', () {

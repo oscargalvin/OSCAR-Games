@@ -21,7 +21,8 @@ class _BonkBlobsScreenState extends State<BonkBlobsScreen>
   static int _humans = 1;
   static int _bots = 3;
   static int _difficulty = 0;
-  static int _arena = 0; // 3 = surprise me
+  static int _arena = 0;
+  static const int _surprise = 99;
 
   late final AnimationController _anim = AnimationController(
     vsync: this,
@@ -45,7 +46,7 @@ class _BonkBlobsScreenState extends State<BonkBlobsScreen>
   }
 
   void _play() {
-    final arena = _arena == 3
+    final arena = _arena == _surprise
         ? BonkArena.values[Random().nextInt(BonkArena.values.length)]
         : BonkArena.values[_arena];
     Navigator.of(context)
@@ -115,9 +116,8 @@ class _BonkBlobsScreenState extends State<BonkBlobsScreen>
             ),
             const SizedBox(height: 6),
             const Text(
-              'Your arrow spins round and round. Tap to dash the way it '
-              'points, bonk the other blobs off the island, and be the last '
-              'blob standing!',
+              'Walk about, then TAP to dash and bonk the other blobs off '
+              'the island. Be the last blob standing!',
               textAlign: TextAlign.center,
               style: TextStyle(color: Color(0xDDFFFFFF), fontSize: 15),
             ),
@@ -177,12 +177,12 @@ class _BonkBlobsScreenState extends State<BonkBlobsScreen>
                   ),
                 _chip(
                   '🎲 Surprise',
-                  _arena == 3,
-                  () => setState(() => _arena = 3),
+                  _arena == _surprise,
+                  () => setState(() => _arena = _surprise),
                   key: const Key('bonk_arena_random'),
                 ),
               ],
-              note: _arena == 3
+              note: _arena == _surprise
                   ? 'A random island every game!'
                   : BonkArena.values[_arena].blurb,
             ),
@@ -216,24 +216,28 @@ class _BonkBlobsScreenState extends State<BonkBlobsScreen>
             const SizedBox(height: 16),
             _card([
               _rule(
-                '👆',
-                'One player: tap ANYWHERE on the screen (or press Space) to dash.',
+                '🕹️',
+                'Drag anywhere to walk about. Walking never knocks anyone over.',
               ),
               _rule(
-                '🎮',
-                'Friends on one phone: everyone gets their own big button in a corner. On a computer: A, L, Z and M.',
+                '👆',
+                'Quick TAP to DASH the way your arrow points. Only dashing BONKS people!',
               ),
               _rule(
                 '➡️',
-                'Your arrow spins all the time. Wait until it points at a blob, then tap!',
+                'Walking points your arrow where you go. Stand still and it spins round.',
               ),
               _rule(
-                '💥',
-                'Dash into a blob to BONK them. Push everyone into the sea!',
+                '🎮',
+                'Friends on one phone: everyone gets a button in their corner. Drag it to walk, tap it to dash. On a computer: WASD or arrows to walk, Space to dash (friends: L, Z, M).',
               ),
               _rule(
                 '🏝️',
                 'After a while the island starts shrinking, so watch the edge.',
+              ),
+              _rule(
+                '🌋',
+                'Volcano Run: the volcano erupts! Run away from the red circles before the fireballs land. Later the whole volcano COLLAPSES into a lava pit!',
               ),
               _rule(
                 '🍔',

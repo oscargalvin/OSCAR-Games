@@ -85,6 +85,7 @@ class _BonkBlobsGameScreenState extends State<BonkBlobsGameScreen>
     final sound = SoundService.instance;
     if (w.bonksThisStep > 0) sound.play(GameSound.hit);
     if (w.splashesThisStep > 0) sound.play(GameSound.place);
+    if (w.boomsThisStep > 0) sound.play(GameSound.shoot);
     if (w.phase == BonkPhase.countdown) {
       final t = (BonkWorld.countdownTime - w.phaseTime).ceil();
       if (t != _lastTick && t > 0 && t <= 3)
@@ -127,11 +128,96 @@ class _BonkBlobsGameScreenState extends State<BonkBlobsGameScreen>
     _world.tap(player);
   }
 
+  // ------------------------------------------------------------ controls
+  //
+  // Drag to walk (a joystick that appears where you put your finger down),
+  // a quick tap to DASH. Each player has their own touches.
+
+  final Map<int, Map<int, _Touch>> _touches = {};
+
+  void _down(int player, PointerDownEvent e) {
+    _touches.putIfAbsent(player, () => {})[e.pointer] = _Touch(
+      e.position,
+      e.timeStamp,
+    );
+  }
+
+  void _move(int player, PointerMoveEvent e) {
+    final t = _touches[player]?[e.pointer];
+    if (t == null) return;
+    t.now = e.position;
+    if ((t.now - t.start).distance > 14) t.moved = true;
+    _updateWalk(player);
+  }
+
+  void _up(int player, PointerEvent e) {
+    final t = _touches[player]?.remove(e.pointer);
+    if (t == null) return;
+    final quick = (e.timeStamp - t.at).inMilliseconds < 350;
+    if (e is PointerUpEvent && !t.moved && quick) _press(player);
+    _updateWalk(player);
+  }
+
+  _Touch? _stick(int player) {
+    final touches = _touches[player];
+    if (touches == null) return null;
+    for (final t in touches.values) {
+      if (t.moved) return t;
+    }
+    return null;
+  }
+
+  static const double _stickReach = 55;
+
+  Offset _stickVector(_Touch t) {
+    final v = (t.now - t.start) / _stickReach;
+    final d = v.distance;
+    return d > 1 ? v / d : v;
+  }
+
+  void _updateWalk(int player) {
+    final t = _stick(player);
+    _world.setWalk(player, t == null ? Offset.zero : _stickVector(t));
+  }
+
+  Widget _controls(int player, Widget child) {
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (e) => _down(player, e),
+      onPointerMove: (e) => _move(player, e),
+      onPointerUp: (e) => _up(player, e),
+      onPointerCancel: (e) => _up(player, e),
+      child: child,
+    );
+  }
+
+  final Set<LogicalKeyboardKey> _held = {};
+
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final k = event.logicalKey;
+    final moveKeys = {
+      LogicalKeyboardKey.keyW: Offset(0, -1),
+      LogicalKeyboardKey.keyA: Offset(-1, 0),
+      LogicalKeyboardKey.keyS: Offset(0, 1),
+      LogicalKeyboardKey.keyD: Offset(1, 0),
+      LogicalKeyboardKey.arrowUp: Offset(0, -1),
+      LogicalKeyboardKey.arrowLeft: Offset(-1, 0),
+      LogicalKeyboardKey.arrowDown: Offset(0, 1),
+      LogicalKeyboardKey.arrowRight: Offset(1, 0),
+    };
+    if (moveKeys.containsKey(k)) {
+      if (event is KeyDownEvent) _held.add(k);
+      if (event is KeyUpEvent) _held.remove(k);
+      var v = Offset.zero;
+      for (final h in _held) {
+        v += moveKeys[h]!;
+      }
+      _world.setWalk(0, v);
+      return KeyEventResult.handled;
+    }
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
     int? p;
-    if (k == LogicalKeyboardKey.space || k == LogicalKeyboardKey.keyA) p = 0;
+    if (k == LogicalKeyboardKey.space) p = 0;
     if (k == LogicalKeyboardKey.keyL || k == LogicalKeyboardKey.enter) p = 1;
     if (k == LogicalKeyboardKey.keyZ) p = 2;
     if (k == LogicalKeyboardKey.keyM) p = 3;
@@ -183,17 +269,58 @@ class _BonkBlobsGameScreenState extends State<BonkBlobsGameScreen>
     ];
 
     if (widget.humans == 1) {
-      // One player: tap ANYWHERE to dash.
+      // One player: drag ANYWHERE to walk, tap anywhere to dash.
       children.add(
         Positioned.fill(
           top: top,
-          child: Listener(
-            key: const Key('bonk_tap_anywhere'),
-            behavior: HitTestBehavior.opaque,
-            onPointerDown: (_) => _press(0),
+          child: _controls(
+            0,
+            const SizedBox.expand(key: Key('bonk_tap_anywhere')),
           ),
         ),
       );
+      final t = _stick(0);
+      if (t != null) {
+        const ring = _stickReach * 2;
+        final knob = t.start + _stickVector(t) * _stickReach;
+        children.add(
+          Positioned(
+            left: t.start.dx - ring / 2,
+            top: t.start.dy - ring / 2,
+            child: IgnorePointer(
+              child: Container(
+                width: ring,
+                height: ring,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withValues(alpha: 0.15),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.6),
+                    width: 3,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        children.add(
+          Positioned(
+            left: knob.dx - 24,
+            top: knob.dy - 24,
+            child: IgnorePointer(
+              child: Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: w.blobs[0].look.color,
+                  border: Border.all(color: kBonkInk, width: 3),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
       children.add(
         Positioned(
           right: edge + pad.right,
@@ -213,13 +340,21 @@ class _BonkBlobsGameScreenState extends State<BonkBlobsGameScreen>
             right: atLeft ? null : edge + pad.right,
             top: atTop ? top + 4 : null,
             bottom: atTop ? null : bottom,
-            child: Listener(
+            child: KeyedSubtree(
               key: Key('bonk_button_$i'),
-              behavior: HitTestBehavior.opaque,
-              onPointerDown: (_) => _press(i),
-              child: RotatedBox(
-                quarterTurns: atTop ? 2 : 0,
-                child: _button(b, btn, 'P${i + 1}'),
+              child: _controls(
+                i,
+                RotatedBox(
+                  quarterTurns: atTop ? 2 : 0,
+                  child: _button(
+                    b,
+                    btn,
+                    'P${i + 1}',
+                    knob: _stick(i) == null
+                        ? Offset.zero
+                        : _stickVector(_stick(i)!) * (atTop ? -1 : 1),
+                  ),
+                ),
               ),
             ),
           ),
@@ -244,37 +379,45 @@ class _BonkBlobsGameScreenState extends State<BonkBlobsGameScreen>
     return Stack(children: children);
   }
 
-  Widget _button(Blob b, double size, String label) {
+  Widget _button(
+    Blob b,
+    double size,
+    String label, {
+    Offset knob = Offset.zero,
+  }) {
     final cool = b.cooldown / BonkWorld.dashCooldown;
     final out = !b.alive || b.falling >= 0;
     return Opacity(
       opacity: out ? 0.35 : 1,
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: CustomPaint(
-          painter: _ButtonPainter(b.look, cool.clamp(0.0, 1.0)),
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: kBonkInk,
-                    fontSize: size * 0.22,
-                    fontWeight: FontWeight.w900,
+      child: Transform.translate(
+        offset: knob * size * 0.22,
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: CustomPaint(
+            painter: _ButtonPainter(b.look, cool.clamp(0.0, 1.0)),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: kBonkInk,
+                      fontSize: size * 0.22,
+                      fontWeight: FontWeight.w900,
+                    ),
                   ),
-                ),
-                Text(
-                  out ? 'OUT' : 'DASH',
-                  style: TextStyle(
-                    color: kBonkInk.withValues(alpha: 0.75),
-                    fontSize: size * 0.13,
-                    fontWeight: FontWeight.w800,
+                  Text(
+                    out ? 'OUT' : 'DASH',
+                    style: TextStyle(
+                      color: kBonkInk.withValues(alpha: 0.75),
+                      fontSize: size * 0.13,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -378,12 +521,19 @@ class _BonkBlobsGameScreenState extends State<BonkBlobsGameScreen>
         final t = (BonkWorld.countdownTime - w.phaseTime).ceil();
         big = t >= 3 ? 'Round ${w.round}' : '$t';
         small = widget.humans == 1
-            ? 'Tap anywhere to dash where your arrow points!'
-            : 'Tap your button to dash where your arrow points!';
+            ? 'Drag to walk. TAP to dash and BONK!'
+            : 'Drag your button to walk. TAP it to dash and BONK!';
       case BonkPhase.playing:
         if (w.phaseTime < 0.7) {
           big = 'BONK!';
           color = const Color(0xFFFFEB3B);
+        } else if (w.collapsed && w.roundTime < BonkWorld.collapseTime + 1.5) {
+          big = 'COLLAPSE!';
+          color = const Color(0xFFFF6D00);
+        } else if (w.collapseComing) {
+          small = '🌋 The volcano is going to COLLAPSE!';
+        } else if (w.rumbling) {
+          small = '🌋 The volcano is rumbling! Get ready to dodge!';
         } else if (w.humansAllOut && widget.humans == 1) {
           small = "You're out! Who will win?";
         } else if (w.roundTime > BonkWorld.shrinkStart - 2 &&
@@ -404,11 +554,14 @@ class _BonkBlobsGameScreenState extends State<BonkBlobsGameScreen>
         return null;
     }
     if (big == null && small == null) return null;
+    // While playing, little messages sit at the top so they don't hide
+    // the island.
+    final atTop = big == null && w.phase == BonkPhase.playing;
     return Positioned(
       left: 16,
       right: 16,
-      top: 0,
-      bottom: 0,
+      top: atTop ? MediaQuery.paddingOf(context).top + 62 : 0,
+      bottom: atTop ? null : 0,
       child: IgnorePointer(
         child: Center(
           child: Column(
@@ -576,6 +729,7 @@ Color seaColor(BonkArena arena) => switch (arena) {
   BonkArena.pizza => const Color(0xFFD84315),
   BonkArena.ice => const Color(0xFF0D47A1),
   BonkArena.donut => const Color(0xFF6D4C41),
+  BonkArena.volcano => const Color(0xFFE65100),
 };
 
 class _ButtonPainter extends CustomPainter {
@@ -776,6 +930,9 @@ class BonkPainter extends CustomPainter {
     for (final p in world.powerUps) {
       _powerUp(canvas, p);
     }
+    for (final f in world.fireballs) {
+      _fireMarker(canvas, f);
+    }
     for (final s in world.splashes) {
       _splash(canvas, s);
     }
@@ -787,9 +944,220 @@ class BonkPainter extends CustomPainter {
     for (final b in order) {
       _blob(canvas, b);
     }
+    for (final f in world.fireballs) {
+      _fireball(canvas, f);
+    }
+    for (final b in world.booms) {
+      _boom(canvas, b);
+    }
     for (final p in world.pops) {
       _pop(canvas, p);
     }
+  }
+
+  // ---------------------------------------------------------- volcano art
+
+  void _volcanoIsland(Canvas canvas, double r) {
+    canvas.drawCircle(_c, r, Paint()..color = const Color(0xFF3E3B3B));
+    canvas.drawCircle(_c, r * 0.97, Paint()..color = const Color(0xFF575050));
+    // Glowing cracks.
+    final glow = 0.6 + 0.4 * sin(time * 3);
+    final crack = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = max(1.5, r * 0.012)
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0xFFFF9100).withValues(alpha: glow);
+    final rnd = Random(5);
+    for (var i = 0; i < 12; i++) {
+      final a = rnd.nextDouble() * pi * 2;
+      var d = 0.3 + rnd.nextDouble() * 0.55;
+      var p = Offset(cos(a), sin(a)) * d;
+      final path = Path()..moveTo(_c.dx + p.dx * r, _c.dy + p.dy * r);
+      for (var j = 0; j < 3; j++) {
+        final b = a + (rnd.nextDouble() - 0.5) * 0.8;
+        d += 0.05 + rnd.nextDouble() * 0.05;
+        p = Offset(cos(b), sin(b)) * d;
+        path.lineTo(_c.dx + p.dx * r, _c.dy + p.dy * r);
+      }
+      canvas.drawPath(path, crack);
+    }
+    // Rocks.
+    for (var i = 0; i < 10; i++) {
+      final a = rnd.nextDouble() * pi * 2;
+      final d = 0.3 + rnd.nextDouble() * 0.6;
+      canvas.drawCircle(
+        _c + Offset(cos(a), sin(a)) * d * r,
+        r * 0.03,
+        Paint()..color = const Color(0xFF2B2828),
+      );
+    }
+
+    final v = BonkWorld.volcanoRadius * _s;
+    if (world.collapsed) {
+      // A bubbling lava pit where the volcano used to be.
+      final hole = world.holeNow * _s;
+      canvas.drawCircle(
+        _c,
+        hole * 1.1,
+        Paint()..color = const Color(0xFF2B2828),
+      );
+      canvas.drawCircle(_c, hole, Paint()..color = const Color(0xFFFF6D00));
+      for (var i = 0; i < 5; i++) {
+        final t = (time * 0.7 + i / 5) % 1;
+        final a = i * 2.4;
+        canvas.drawCircle(
+          _c + Offset(cos(a), sin(a)) * hole * 0.5,
+          hole * 0.15 * t,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2
+            ..color = const Color(0xFFFFEB3B).withValues(alpha: 1 - t),
+        );
+      }
+      return;
+    }
+    final shake = world.rumbling
+        ? Offset(sin(time * 55), cos(time * 47)) * _s * 0.012
+        : Offset.zero;
+    final c = _c + shake;
+    // The volcano, seen from above: a rocky cone with a glowing crater.
+    canvas.drawCircle(
+      c + Offset(0, v * 0.12),
+      v,
+      Paint()..color = Colors.black26,
+    );
+    canvas.drawCircle(c, v, Paint()..color = const Color(0xFF5D4037));
+    canvas.drawCircle(c, v * 0.75, Paint()..color = const Color(0xFF795548));
+    final hot = world.rumbling ? 1.0 : 0.6 + 0.2 * sin(time * 4);
+    canvas.drawCircle(
+      c,
+      v * 0.45,
+      Paint()
+        ..color = Color.lerp(
+          const Color(0xFFBF360C),
+          const Color(0xFFFFAB00),
+          hot,
+        )!,
+    );
+    canvas.drawCircle(
+      c,
+      v * 0.25,
+      Paint()..color = const Color(0xFFFFEB3B).withValues(alpha: hot),
+    );
+    // Lava dribbles down the sides.
+    final drip = Paint()
+      ..strokeWidth = max(2, v * 0.1)
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0xFFFF6D00);
+    for (var i = 0; i < 5; i++) {
+      final a = i * pi * 2 / 5 + 0.4;
+      final dir = Offset(cos(a), sin(a));
+      canvas.drawLine(
+        c + dir * v * 0.45,
+        c + dir * v * (0.75 + 0.1 * sin(time + i)),
+        drip,
+      );
+    }
+    canvas.drawCircle(
+      c,
+      v,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = max(2, v * 0.06)
+        ..color = kBonkInk.withValues(alpha: 0.6),
+    );
+    // Smoke puffs.
+    for (var i = 0; i < 3; i++) {
+      final t = (time * 0.4 + i / 3) % 1;
+      canvas.drawCircle(
+        c + Offset(sin(time + i) * v * 0.3, -v * 0.3 - t * v * 1.6),
+        v * (0.2 + t * 0.35),
+        Paint()..color = Colors.grey.shade300.withValues(alpha: 0.45 * (1 - t)),
+      );
+    }
+  }
+
+  /// A red target on the ground where a fireball will land.
+  void _fireMarker(Canvas canvas, Fireball f) {
+    if (world.roundTime < f.launch) return;
+    final t = ((world.roundTime - f.launch) / f.flight).clamp(0.0, 1.0);
+    final at = _p(f.target);
+    final r = (f.mega ? 0.2 : 0.16) * _s;
+    canvas.drawCircle(
+      at,
+      r,
+      Paint()
+        ..color = const Color(0xFFFF1744).withValues(alpha: 0.12 + 0.25 * t),
+    );
+    canvas.drawCircle(
+      at,
+      r,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = max(2, _s * 0.012)
+        ..color = const Color(
+          0xFFFF1744,
+        ).withValues(alpha: 0.5 + 0.5 * sin(time * 18).abs()),
+    );
+    canvas.drawCircle(
+      at,
+      r * t,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = max(1.5, _s * 0.008)
+        ..color = Colors.white.withValues(alpha: 0.7),
+    );
+  }
+
+  Offset _fireAt(Fireball f, double t) {
+    final ground = Offset.lerp(Offset.zero, f.target, t)!;
+    final height = sin(pi * t) * (f.mega ? 0.7 : 0.55);
+    return _p(ground) - Offset(0, height * _s);
+  }
+
+  void _fireball(Canvas canvas, Fireball f) {
+    if (world.roundTime < f.launch) return;
+    final t = ((world.roundTime - f.launch) / f.flight).clamp(0.0, 1.0);
+    final r = (f.mega ? 0.06 : 0.045) * _s;
+    // Trail.
+    for (var i = 4; i >= 1; i--) {
+      final tt = (t - i * 0.04).clamp(0.0, 1.0);
+      canvas.drawCircle(
+        _fireAt(f, tt),
+        r * (1 - i * 0.15),
+        Paint()
+          ..color = const Color(0xFFFF6D00).withValues(alpha: 0.5 - i * 0.1),
+      );
+    }
+    final at = _fireAt(f, t);
+    canvas.drawCircle(at, r * 1.4, Paint()..color = const Color(0x66FFAB00));
+    canvas.drawCircle(at, r, Paint()..color = const Color(0xFFFF3D00));
+    canvas.drawCircle(at, r * 0.6, Paint()..color = const Color(0xFFFFC400));
+    canvas.drawCircle(at, r * 0.3, Paint()..color = const Color(0xFFFFF59D));
+  }
+
+  void _boom(Canvas canvas, Boom b) {
+    final t = b.age / 0.7;
+    final at = _p(b.pos);
+    final r = b.size * _s * (0.6 + t * 0.7);
+    canvas.drawCircle(
+      at,
+      r,
+      Paint()..color = const Color(0xFFFF6D00).withValues(alpha: 0.7 * (1 - t)),
+    );
+    canvas.drawCircle(
+      at,
+      r * 0.6,
+      Paint()..color = const Color(0xFFFFEB3B).withValues(alpha: 0.8 * (1 - t)),
+    );
+    canvas.drawCircle(
+      at,
+      r * 1.15,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = max(2, _s * 0.015)
+        ..color = Colors.white.withValues(alpha: 1 - t),
+    );
   }
 
   void _sea(Canvas canvas, Size size) {
@@ -888,6 +1256,8 @@ class BonkPainter extends CustomPainter {
           final dir = Offset(cos(a + 1), sin(a + 1)) * r * 0.12;
           canvas.drawLine(p - dir, p + dir, shine);
         }
+      case BonkArena.volcano:
+        _volcanoIsland(canvas, r);
       case BonkArena.donut:
         final hole = world.holeNow;
         canvas.drawCircle(_c, r, Paint()..color = const Color(0xFFD7A15E));
@@ -992,7 +1362,9 @@ class BonkPainter extends CustomPainter {
     final ring = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = max(2, _s * 0.015)
-      ..color = Colors.white.withValues(alpha: 1 - t);
+      ..color = (s.lava ? const Color(0xFFFFAB00) : Colors.white).withValues(
+        alpha: 1 - t,
+      );
     canvas.drawCircle(at, _s * (0.05 + t * 0.2), ring);
     canvas.drawCircle(at, _s * (0.02 + t * 0.1), ring);
     for (var i = 0; i < 8; i++) {
@@ -1002,7 +1374,9 @@ class BonkPainter extends CustomPainter {
       canvas.drawCircle(
         at + Offset(cos(a) * d, sin(a) * d * 0.6 - up),
         _s * 0.012 * (1 - t) + 1,
-        Paint()..color = Colors.white.withValues(alpha: 1 - t),
+        Paint()
+          ..color = (s.lava ? const Color(0xFFFFEB3B) : Colors.white)
+              .withValues(alpha: 1 - t),
       );
     }
   }
@@ -1179,4 +1553,12 @@ class BonkPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(BonkPainter old) => true;
+}
+
+class _Touch {
+  final Offset start;
+  final Duration at;
+  Offset now;
+  bool moved = false;
+  _Touch(this.start, this.at) : now = start;
 }

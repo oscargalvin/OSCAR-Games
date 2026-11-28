@@ -97,6 +97,12 @@ final _screens = <String, Widget Function()>{
     bots: 2,
     arena: BonkArena.donut,
   ),
+  'bonk_blobs_volcano': () => const BonkBlobsGameScreen(
+    seed: 1,
+    humans: 2,
+    bots: 3,
+    arena: BonkArena.volcano,
+  ),
   'pie_splat': () => const PieSplatScreen(),
   'pie_splat_game': () => const PieSplatGameScreen(seed: 1),
   'pie_splat_setup': () => const PieSplatSetupScreen(),
