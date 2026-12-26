@@ -109,9 +109,12 @@ void _box(
 // People.
 // ===========================================================================
 
-enum Hat { none, tiara, chef, captain, top, racing, detective, goggles, bow }
+enum Hat {
+  none, tiara, chef, captain, top, racing, detective, goggles, bow, //
+  deerstalker, bowler, flatCap, police,
+}
 
-enum HairStyle { short, bun, long, wild, bald, curly }
+enum HairStyle { short, bun, long, wild, bald, curly, spiky, ponytail }
 
 /// How somebody looks.
 class Look {
@@ -119,6 +122,11 @@ class Look {
   final HairStyle style;
   final Hat hat;
   final bool glasses, tash, beard, dress;
+
+  /// Detectives show their shirt and tie, might have shirt sleeves or a
+  /// cape, and carry a magnifying glass.
+  final Color? shirt, sleeves;
+  final bool cape, magnifier, monocle;
   final double size;
   const Look({
     required this.skin,
@@ -132,27 +140,23 @@ class Look {
     this.tash = false,
     this.beard = false,
     this.dress = false,
+    this.shirt,
+    this.sleeves,
+    this.cape = false,
+    this.magnifier = false,
+    this.monocle = false,
     this.size = 1,
   });
 }
 
-const Look kDetectiveLook = Look(
-  skin: Color(0xFFFFD2AE),
-  hair: Color(0xFF5D4037),
-  coat: Color(0xFFC49A5A),
-  trim: Color(0xFF8D6A35),
-  hat: Hat.detective,
-  dress: true,
-  size: 0.9,
-);
-
 const Look kPoliceLook = Look(
   skin: Color(0xFFE0A878),
   hair: Color(0xFF3E2723),
-  coat: Color(0xFFD4E157),
-  trim: Color(0xFF1A3A8F),
-  legs: Color(0xFF14204A),
-  hat: Hat.captain,
+  coat: Color(0xFF1B2350),
+  trim: Color(0xFFD4F03A),
+  legs: Color(0xFF14183A),
+  hat: Hat.police,
+  tash: true,
 );
 
 const Map<String, Look> _looks = {
@@ -295,9 +299,28 @@ void addDetectivePerson(
     }
     t(at(0, 0, bob), 0.85, 1.14, 0.225, 0.2, k.coat);
     t(at(0, 0, bob), 0.82, 0.88, 0.235, 0.235, k.trim);
-    for (final up in [0.97, 1.08]) {
+    final shirt = k.shirt;
+    if (shirt != null) {
+      s.poly(
+        [at(0.232, -0.1, 1.14 + bob), at(0.232, 0.1, 1.14 + bob), at(0.232, 0, 0.9 + bob)],
+        shirt,
+        normal: f,
+        lit: false,
+        decal: true,
+      );
       s.quad(
-        at(0.225, 0, up + bob),
+        at(0.236, 0, 1.03 + bob),
+        r * (0.022 * m),
+        kUp * (0.1 * m),
+        k.trim,
+        normal: f,
+        lit: false,
+        decal: true,
+      );
+    }
+    for (final up in shirt != null ? const [0.76, 0.66] : const [0.97, 1.08]) {
+      s.quad(
+        at(k.dress && shirt != null ? 0.29 : 0.225, 0, up + bob),
         r * (0.02 * m),
         kUp * (0.02 * m),
         k.trim,
@@ -310,13 +333,14 @@ void addDetectivePerson(
     for (final side in [-1.0, 1.0]) {
       final up = talking && side > 0 ? 0.16 + sin(time * 9) * 0.07 : 0.0;
       final sw = -sin(walk) * 0.14 * side;
-      b(at(0.04 + sw * 0.5, side * 0.27, 0.98 + bob), 0.065, 0.06, 0.13, k.coat);
+      final sleeve = k.sleeves ?? k.coat;
+      b(at(0.04 + sw * 0.5, side * 0.27, 0.98 + bob), 0.065, 0.06, 0.13, sleeve);
       b(
         at(0.12 + sw, side * 0.28, 0.82 + up + bob),
         0.06,
         0.055,
         0.11,
-        k.coat,
+        sleeve,
       );
       b(
         at(0.14 + sw, side * 0.28, 0.69 + up * 2 + bob),
@@ -325,6 +349,21 @@ void addDetectivePerson(
         0.05,
         k.skin,
       );
+    }
+    if (k.cape) {
+      // Down the back and over the shoulders.
+      t(at(-0.05, 0, bob), 1.0, 1.17, 0.33, 0.2, k.coat);
+      b(at(-0.27, 0, 0.72 + bob), 0.03, 0.3, 0.38, k.coat);
+    }
+    if (k.magnifier) {
+      final c = at(0.24, 0.3, 0.86 + bob);
+      b(at(0.2, 0.3, 0.7 + bob), 0.02, 0.02, 0.09, _woodDark);
+      V3 ring(int i, double rad) =>
+          c + r * (cos(i * pi / 4) * rad * m) + kUp * (sin(i * pi / 4) * rad * m);
+      s.poly([for (var i = 0; i < 8; i++) ring(i, 0.1)], const Color(0x88B3E5FC), lit: false);
+      for (var i = 0; i < 8; i++) {
+        s.poly([ring(i, 0.1), ring(i + 1, 0.1), ring(i + 1, 0.13), ring(i, 0.13)], _brass);
+      }
     }
     // Scarf.
     if (scarf != null) {
@@ -402,6 +441,24 @@ void _addHead(
           h,
         );
       }
+    case HairStyle.spiky:
+      for (var i = 0; i < 7; i++) {
+        final a = i * pi * 2 / 6;
+        final out = i == 6 ? 0.0 : 0.13;
+        _tube(
+          s,
+          at(-0.03 + cos(a) * out, sin(a) * out, up),
+          0.17 * m,
+          (i == 6 ? 0.42 : 0.36) * m,
+          0.08 * m,
+          0,
+          h,
+          n: 4,
+        );
+      }
+    case HairStyle.ponytail:
+      _ball(s, at(-0.29, 0, up + 0.1), 0.08 * m, h);
+      b(at(-0.34, 0, up - 0.14), 0.045, 0.06, 0.2, h);
     case HairStyle.short || HairStyle.bald:
       break;
   }
@@ -419,6 +476,11 @@ void _addHead(
     }
   }
   if (k.glasses) dot(0, 0.03, 0.024, 0.012, kDark, 0.012);
+  if (k.monocle) {
+    dot(0.085, 0.03, 0.075, 0.078, _brass, 0.0);
+    dot(0.085, 0.03, 0.06, 0.063, Colors.white, 0.004);
+    dot(0.085 + eyes * 0.025, 0.025, 0.028, 0.035, kDark, 0.008);
+  }
   if (k.beard) dot(0, -0.16, 0.14, 0.085, h);
   final open = talking ? 0.018 + sin(time * 16).abs() * 0.03 : 0.013;
   dot(0, -0.115, 0.05, open, const Color(0xFF8E2A2A), 0.006);
@@ -464,8 +526,34 @@ void _addHead(
         b(at(0.23, side * 0.09, up + 0.17), 0.04, 0.065, 0.055, const Color(0xFFFF8A65));
         b(at(0.265, side * 0.09, up + 0.17), 0.02, 0.04, 0.035, const Color(0xFF80DEEA));
       }
+    case Hat.deerstalker:
+      final check = Color.lerp(k.coat, kDark, 0.4)!;
+      hat(0.1, 0.24, 0.245, 0.235, k.coat);
+      hat(0.24, 0.36, 0.235, 0.1, k.coat);
+      hat(0.15, 0.18, 0.25, 0.248, check);
+      b(at(0.27, 0, up + 0.11), 0.1, 0.15, 0.012, check);
+      b(at(-0.27, 0, up + 0.11), 0.1, 0.15, 0.012, check);
+      for (final side in [-1.0, 1.0]) {
+        b(at(0, side * 0.215, up + 0.25), 0.09, 0.02, 0.09, check);
+        b(at(0, side * 0.06, up + 0.38), 0.03, 0.05, 0.03, check);
+      }
+    case Hat.bowler:
+      hat(0.11, 0.14, 0.33, 0.33, kDark);
+      hat(0.14, 0.19, 0.235, 0.235, k.trim);
+      hat(0.19, 0.29, 0.235, 0.2, kDark);
+      hat(0.29, 0.35, 0.2, 0.09, kDark);
+    case Hat.flatCap:
+      hat(0.11, 0.18, 0.25, 0.27, k.coat);
+      hat(0.18, 0.25, 0.27, 0.13, Color.lerp(k.coat, Colors.white, 0.12)!);
+      b(at(0.25, 0, up + 0.11), 0.09, 0.16, 0.014, Color.lerp(k.coat, kDark, 0.4)!);
+    case Hat.police:
+      hat(0.1, 0.13, 0.29, 0.27, kDark);
+      hat(0.13, 0.36, 0.25, 0.2, k.coat);
+      hat(0.36, 0.46, 0.2, 0.08, k.coat);
+      _ball(s, at(0, 0, up + 0.48), 0.04 * m, _brass);
+      b(at(0.235, 0, up + 0.26), 0.02, 0.05, 0.06, _brass);
     case Hat.detective:
-      hat(0.1, 0.13, 0.4, 0.38, k.trim);
+      hat(0.1, 0.13, 0.4, 0.38, Color.lerp(k.coat, kDark, 0.25)!);
       hat(0.13, 0.19, 0.225, 0.22, kDark);
       hat(0.19, 0.36, 0.22, 0.17, k.coat);
   }

@@ -11,10 +11,13 @@ import '../boost_ball/boost_ball_3d.dart' show V3;
 import '../outplay/outplay_3d.dart' show Scene3D;
 import 'detective_3d.dart';
 import 'detective_case.dart';
-import 'detective_chase.dart';
+import 'detective_arrest.dart';
+import 'detective_chat.dart';
 import 'detective_notebook.dart';
 import 'detective_puzzles.dart';
+import 'detective_style.dart';
 import 'detective_ui.dart';
+import 'detective_voice.dart';
 
 /// Solving a case: walk round the rooms, search, ask questions, accuse.
 class DetectiveGameScreen extends StatefulWidget {
@@ -32,7 +35,7 @@ class DetectiveGameScreen extends StatefulWidget {
   State<DetectiveGameScreen> createState() => DetectiveGameState();
 }
 
-enum _Panel { intro, none, talk, puzzle, notebook, map, leave, chase, end }
+enum _Panel { intro, none, talk, puzzle, notebook, map, leave, arrest, end }
 
 class _Note {
   final String title, text;
@@ -78,8 +81,12 @@ class DetectiveGameState extends State<DetectiveGameScreen>
   Question? _asked;
   String _line = '';
   Spot? _box;
-  bool _caughtByYou = false;
-  bool _saved = false;
+  final Look _look = myDetective;
+
+  /// What you're chatting about: a joke, or who you're gossiping about.
+  Chat? _chat;
+  bool _gossip = false;
+  final Map<Person, int> _chats = {};
 
   // Where the detective is and where they're walking.
   Offset me = const Offset(0, 0.8);
@@ -109,6 +116,7 @@ class DetectiveGameState extends State<DetectiveGameScreen>
 
   @override
   void dispose() {
+    hush();
     _ticker.dispose();
     _clock.dispose();
     _notes.dispose();
@@ -426,6 +434,8 @@ class DetectiveGameState extends State<DetectiveGameScreen>
       setState(() {
         talk = p;
         _asked = null;
+        _chat = null;
+        _gossip = false;
         _say(p.who.hello);
         _panel = _Panel.talk;
       });
@@ -434,8 +444,39 @@ class DetectiveGameState extends State<DetectiveGameScreen>
 
   void _say(String line) {
     _line = line;
-    _talkTime = 0.6 + line.length * 0.03;
+    _talkTime = 0.6 + line.length * 0.05;
+    if (!SoundService.instance.isMuted) sayAloud(talk!.who.id, line);
   }
+
+  /// Goes straight to somebody and starts talking.
+  void _visit(Person p) {
+    if (p.room == game.room) {
+      setState(() {
+        _panel = _Panel.none;
+        talk = null;
+      });
+    } else {
+      _enter(p.room);
+    }
+    if (game.result == CaseResult.playing) _goTalk(p);
+  }
+
+  void _startChat() {
+    final p = talk!;
+    final all = kChats[p.who.id]!;
+    final n = _chats[p] ?? 0;
+    _chats[p] = n + 1;
+    setState(() {
+      _asked = null;
+      _chat = all[n % all.length];
+      _say(_chat!.line);
+    });
+  }
+
+  void _reply(String then) => setState(() {
+    _chat = null;
+    _say(then);
+  });
 
   void _nextRoom(int by) => _enter((game.room + by) % 5, from: by);
 
@@ -494,27 +535,14 @@ class DetectiveGameState extends State<DetectiveGameScreen>
   }
 
   void _accuse(Person p) {
+    hush();
     setState(() {
       if (game.accuse(p)) {
-        SoundService.instance.play(GameSound.levelComplete);
-        talk = null;
-        _panel = _Panel.chase;
-        if (!_saved) {
-          _saved = true;
-          final save = SaveService.instance;
-          save.saveHighScore(kDetectiveId, save.getHighScore(kDetectiveId) + 1);
-        }
-      } else {
-        SoundService.instance.play(GameSound.levelFail);
-        _panel = _Panel.none;
-        talk = null;
-        _note = _Note(
-          'WRONG!',
-          '${p.who.name} did not do it! While you say sorry, the real thief gets $kWrongAccuseCost minutes closer to escaping.',
-          Icons.sentiment_very_dissatisfied_rounded,
-          const Color(0xFFF6B5B0),
-        );
+        final save = SaveService.instance;
+        save.saveHighScore(kDetectiveId, save.getHighScore(kDetectiveId) + 1);
       }
+      talk = null;
+      _panel = _Panel.arrest;
     });
   }
 
@@ -561,7 +589,11 @@ class DetectiveGameState extends State<DetectiveGameScreen>
                   child: CustomPaint(painter: _RoomPainter(this)),
                 ),
               ),
-              Positioned.fill(child: SafeArea(child: _controls())),
+              Positioned.fill(
+                child: _panel == _Panel.arrest
+                    ? _controls()
+                    : SafeArea(child: _controls()),
+              ),
             ],
           );
         },
@@ -573,21 +605,21 @@ class DetectiveGameState extends State<DetectiveGameScreen>
     switch (_panel) {
       case _Panel.intro:
         return _middle(_intro());
-      case _Panel.chase:
-        return DetectiveChase(
-          thief: lookOf(game.thief.who),
-          name: game.thief.who.name,
-          seed: seed,
-          onDone: (byYou) {
-            SoundService.instance.play(GameSound.win);
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted) return;
-              setState(() {
-                _caughtByYou = byYou;
-                _panel = _Panel.end;
-              });
-            });
-          },
+      case _Panel.arrest:
+        final blamed = game.blamed!, thief = game.thief;
+        return DetectiveArrest(
+          me: _look,
+          blamed: lookOf(blamed.who),
+          blamedScarf: kTraitColours[blamed.traits[Trait.scarf]],
+          blamedName: blamed.who.name,
+          thief: lookOf(thief.who),
+          thiefScarf: kTraitColours[thief.traits[Trait.scarf]],
+          place: game.place.id,
+          room: kRoomLooks[game.place.id]![blamed.room],
+          right: blamed.thief,
+          onDone: () => WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) setState(() => _panel = _Panel.end);
+          }),
         );
       case _Panel.end:
         return _middle(_end());
@@ -615,6 +647,7 @@ class DetectiveGameState extends State<DetectiveGameScreen>
                 }),
                 onShow: _show,
                 onAccuse: _accuse,
+                onVisit: _visit,
               ),
             ),
           ),
@@ -729,7 +762,10 @@ class DetectiveGameState extends State<DetectiveGameScreen>
           const SizedBox(width: 6),
           IconButton(
             style: IconButton.styleFrom(backgroundColor: kNight),
-            onPressed: () => setState(SoundService.instance.toggleMute),
+            onPressed: () {
+              hush();
+              setState(SoundService.instance.toggleMute);
+            },
             icon: Icon(
               SoundService.instance.isMuted
                   ? Icons.volume_off_rounded
@@ -898,6 +934,16 @@ class DetectiveGameState extends State<DetectiveGameScreen>
       color: Colors.white,
       onTap: () => _ask(q),
     );
+    Widget pair(Widget a, Widget b) => IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: a),
+          const SizedBox(width: 8),
+          Expanded(child: b),
+        ],
+      ),
+    );
     final panel = PaperCard(
       padding: const EdgeInsets.all(12),
       child: SingleChildScrollView(
@@ -939,37 +985,94 @@ class DetectiveGameState extends State<DetectiveGameScreen>
               ),
             ],
             const SizedBox(height: 10),
-            q(Question.where, 'Where were you at 8 o\'clock?'),
-            const SizedBox(height: 8),
-            q(Question.about, 'Tell me about yourself'),
-            const SizedBox(height: 8),
-            q(Question.saw, 'Did you see anything?'),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: CaseButton(
-                    'Show a secret',
-                    key: const Key('show'),
-                    size: 14,
-                    icon: Icons.visibility_rounded,
-                    onTap: () => _open(_Panel.notebook, NotebookUse.show),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: CaseButton(
-                    'Goodbye',
-                    key: const Key('bye'),
-                    size: 14,
-                    color: kPaperDark,
-                    onTap: () => setState(() {
-                      _panel = _Panel.none;
-                    }),
-                  ),
-                ),
-              ],
-            ),
+            ...(_chat != null
+                ? [
+                    CaseButton(
+                      _chat!.replyA,
+                      key: const Key('reply_a'),
+                      color: Colors.white,
+                      onTap: () => _reply(_chat!.thenA),
+                    ),
+                    const SizedBox(height: 8),
+                    CaseButton(
+                      _chat!.replyB,
+                      key: const Key('reply_b'),
+                      color: Colors.white,
+                      onTap: () => _reply(_chat!.thenB),
+                    ),
+                  ]
+                : _gossip
+                ? [
+                    for (final o in game.people)
+                      if (o != p)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: CaseButton(
+                            o.who.name,
+                            key: Key('about_${o.who.id}'),
+                            color: Colors.white,
+                            onTap: () => setState(() {
+                              _asked = null;
+                              _say(kGossip[o.who.id]!);
+                            }),
+                          ),
+                        ),
+                    CaseButton(
+                      'Ask something else',
+                      key: const Key('gossip_done'),
+                      color: kPaperDark,
+                      onTap: () => setState(() => _gossip = false),
+                    ),
+                  ]
+                : [
+                    pair(
+                      q(Question.where, 'Where were you at 8?'),
+                      q(Question.about, 'Tell me about you'),
+                    ),
+                    const SizedBox(height: 8),
+                    pair(
+                      q(Question.saw, 'See anything?'),
+                      CaseButton(
+                        'Know the others?',
+                        key: const Key('gossip'),
+                        size: 14,
+                        color: Colors.white,
+                        onTap: () => setState(() {
+                          _asked = null;
+                          _gossip = true;
+                          _say('Who do you want to know about?');
+                        }),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    pair(
+                      CaseButton(
+                        'Have a chat',
+                        key: const Key('chat'),
+                        size: 14,
+                        icon: Icons.chat_rounded,
+                        onTap: _startChat,
+                      ),
+                      CaseButton(
+                        'Show a secret',
+                        key: const Key('show'),
+                        size: 14,
+                        icon: Icons.visibility_rounded,
+                        onTap: () => _open(_Panel.notebook, NotebookUse.show),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    CaseButton(
+                      'Goodbye',
+                      key: const Key('bye'),
+                      size: 14,
+                      color: kPaperDark,
+                      onTap: () => setState(() {
+                        hush();
+                        _panel = _Panel.none;
+                      }),
+                    ),
+                  ]),
             const SizedBox(height: 4),
           ],
         ),
@@ -1036,6 +1139,7 @@ class DetectiveGameState extends State<DetectiveGameScreen>
         const _Tip(Icons.chat_rounded, 'Tap people to ask questions. Fibbers look shifty!'),
         const _Tip(Icons.science_rounded, 'Some clues are tricks. Test them in the lab.'),
         const _Tip(Icons.visibility_rounded, 'Everybody has a secret. Find it to see if they are innocent.'),
+        const _Tip(Icons.gavel_rounded, 'You can only accuse ONE person, so be sure!'),
         const SizedBox(height: 10),
         CaseButton(
           'Start detecting!',
@@ -1094,6 +1198,16 @@ class DetectiveGameState extends State<DetectiveGameScreen>
                           game.place.rooms[r] +
                               (r == game.room ? ' (you are here)' : ''),
                           style: const TextStyle(fontWeight: FontWeight.w900),
+                        ),
+                        Text(
+                          [
+                            for (final p in game.inRoom(r)) p.who.name,
+                            if (game.inRoom(r).isEmpty) 'Nobody here',
+                          ].join(' and '),
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                         Text(
                           '${game.spotsIn(r).where((s) => s.searched).length} of ${game.spotsIn(r).length} places searched',
@@ -1171,7 +1285,11 @@ class DetectiveGameState extends State<DetectiveGameScreen>
       child: Column(
         children: [
           Text(
-            won ? 'CASE SOLVED!' : 'THE THIEF GOT AWAY!',
+            won
+                ? 'CASE SOLVED!'
+                : game.result == CaseResult.wrong
+                ? 'WRONG PERSON!'
+                : 'THE THIEF GOT AWAY!',
             textAlign: TextAlign.center,
             key: const Key('end_title'),
             style: kTitleInk.copyWith(fontSize: 26, color: won ? kGo : kStop),
@@ -1227,8 +1345,9 @@ class DetectiveGameState extends State<DetectiveGameScreen>
           Text(
             won
                 ? '${t.who.name} stole the ${game.place.treasure}! '
-                      '${_caughtByYou ? 'You caught them all by yourself!' : 'The police caught them at the gate.'}'
-                : 'It was ${t.who.name} all along, and now the ${game.place.treasure} is gone. '
+                      'Now they are locked up, thanks to you!'
+                : '${game.blamed == null ? '' : '${game.blamed!.who.name} did not do it! '}'
+                      'It was ${t.who.name} all along, and now the ${game.place.treasure} is gone. '
                       'You will get them next time, detective!',
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
@@ -1348,7 +1467,7 @@ class _RoomPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (st._panel == _Panel.chase) return;
+    if (st._panel == _Panel.arrest) return;
     final g = st.game;
     final t = st._clock.value;
     final room = st._room;
@@ -1402,7 +1521,7 @@ class _RoomPainter extends CustomPainter {
     if (!close) {
       addDetectivePerson(
         s,
-        kDetectiveLook,
+        st._look,
         st.me.dx,
         st.me.dy,
         st._angle,

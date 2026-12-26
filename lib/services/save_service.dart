@@ -75,6 +75,17 @@ class SaveService {
 
   bool get hasPlayerData => _prefs.getInt('diamonds') != null;
 
+  // --- The Secret Detective ---
+
+  /// How you've made your detective look, or null if you haven't yet.
+  List<int>? get detectiveStyle {
+    final raw = _prefs.getStringList('detective_style');
+    return raw == null ? null : [for (final s in raw) int.tryParse(s) ?? 0];
+  }
+
+  Future<void> saveDetectiveStyle(List<int> style) =>
+      _prefs.setStringList('detective_style', [for (final n in style) '$n']);
+
   // --- Game High Scores ---
 
   Future<void> saveHighScore(String gameId, int score) async {

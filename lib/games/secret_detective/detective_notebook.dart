@@ -16,7 +16,7 @@ class DetectiveNotebook extends StatefulWidget {
   final VoidCallback onClose;
   final void Function(Clue) onLab;
   final void Function(SecretItem) onShow;
-  final void Function(Person) onAccuse;
+  final void Function(Person) onAccuse, onVisit;
   const DetectiveNotebook({
     super.key,
     required this.game,
@@ -26,6 +26,7 @@ class DetectiveNotebook extends StatefulWidget {
     required this.onLab,
     required this.onShow,
     required this.onAccuse,
+    required this.onVisit,
   });
 
   @override
@@ -63,7 +64,12 @@ class _DetectiveNotebookState extends State<DetectiveNotebook> {
           if (widget.use == NotebookUse.read)
             Row(
               children: [
-                for (final (i, t) in ['Suspects', 'Clues', 'Said', 'Notes'].indexed)
+                for (final (i, t) in [
+                  'Suspects',
+                  'Clues',
+                  'Said',
+                  'Notes',
+                ].indexed)
                   Expanded(
                     child: GestureDetector(
                       key: Key('tab_$i'),
@@ -93,7 +99,7 @@ class _DetectiveNotebookState extends State<DetectiveNotebook> {
             ),
           if (widget.use == NotebookUse.accuse)
             const Text(
-              'Get it wrong and you lose $kWrongAccuseCost minutes!',
+              'Think hard! You only get ONE go.',
               style: TextStyle(color: kStop, fontWeight: FontWeight.w800),
             ),
           Expanded(
@@ -112,17 +118,18 @@ class _DetectiveNotebookState extends State<DetectiveNotebook> {
     );
   }
 
-  Widget _row(Widget child, {Color color = Colors.white, Key? key}) => Container(
-    key: key,
-    margin: const EdgeInsets.only(bottom: 8),
-    padding: const EdgeInsets.all(8),
-    decoration: BoxDecoration(
-      color: color,
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: kInkBlue, width: 1.5),
-    ),
-    child: child,
-  );
+  Widget _row(Widget child, {Color color = Colors.white, Key? key}) =>
+      Container(
+        key: key,
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: kInkBlue, width: 1.5),
+        ),
+        child: child,
+      );
 
   Widget _chip(String t, Color c) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
@@ -190,6 +197,11 @@ class _DetectiveNotebookState extends State<DetectiveNotebook> {
                           : null,
                     ),
                   ),
+                  Text(
+                    'In the ${g.place.rooms[p.room]}'
+                    '${p.asked.isEmpty ? ' · not questioned yet' : ''}',
+                    style: const TextStyle(fontSize: 13),
+                  ),
                   const SizedBox(height: 4),
                   Wrap(
                     spacing: 5,
@@ -205,22 +217,36 @@ class _DetectiveNotebookState extends State<DetectiveNotebook> {
                   const SizedBox(height: 8),
                   if (widget.use == NotebookUse.accuse)
                     CaseButton(
-                      p.accused ? 'Not the thief' : 'It was you!',
+                      'It was you!',
                       key: Key('accuse_${p.who.id}'),
                       color: kStop,
                       textColor: Colors.white,
-                      onTap: p.accused ? null : () => widget.onAccuse(p),
+                      onTap: () => widget.onAccuse(p),
                     )
                   else
-                    CaseButton(
-                      p.crossedOff ? 'Un-cross' : 'Cross off',
-                      key: Key('cross_${p.who.id}'),
-                      icon: p.crossedOff ? Icons.undo_rounded : Icons.close_rounded,
-                      color: kPaperDark,
-                      size: 13,
-                      onTap: p.accused
-                          ? null
-                          : () => setState(() => p.crossedOff = !p.crossedOff),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        CaseButton(
+                          'Go and talk',
+                          key: Key('visit_${p.who.id}'),
+                          icon: Icons.chat_rounded,
+                          size: 13,
+                          onTap: () => widget.onVisit(p),
+                        ),
+                        CaseButton(
+                          p.crossedOff ? 'Un-cross' : 'Cross off',
+                          key: Key('cross_${p.who.id}'),
+                          icon: p.crossedOff
+                              ? Icons.undo_rounded
+                              : Icons.close_rounded,
+                          color: kPaperDark,
+                          size: 13,
+                          onTap: () =>
+                              setState(() => p.crossedOff = !p.crossedOff),
+                        ),
+                      ],
                     ),
                 ],
               ),
@@ -294,7 +320,10 @@ class _DetectiveNotebookState extends State<DetectiveNotebook> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(fontWeight: FontWeight.w900)),
+                Text(
+                  title,
+                  style: const TextStyle(fontWeight: FontWeight.w900),
+                ),
                 Text(text, style: const TextStyle(fontSize: 14)),
                 if (f is Clue && !f.tested) ...[
                   const SizedBox(height: 6),
@@ -343,7 +372,10 @@ class _DetectiveNotebookState extends State<DetectiveNotebook> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(p.who.name, style: const TextStyle(fontWeight: FontWeight.w900)),
+              Text(
+                p.who.name,
+                style: const TextStyle(fontWeight: FontWeight.w900),
+              ),
               for (final q in qs)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
@@ -362,7 +394,10 @@ class _DetectiveNotebookState extends State<DetectiveNotebook> {
                   p.thief
                       ? 'They told you their secret, but not where they were...'
                       : 'They told you their secret. They were busy, so it was not them!',
-                  style: const TextStyle(color: kGo, fontWeight: FontWeight.w800),
+                  style: const TextStyle(
+                    color: kGo,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
             ],
           ),

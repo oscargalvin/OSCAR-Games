@@ -18,7 +18,6 @@ const int kLabCost = 10;
 const int kWrongLieCost = 10;
 const int kWrongPuzzleCost = 5;
 const int kWrongEvidenceCost = 5;
-const int kWrongAccuseCost = 30;
 
 /// The five things a clue can tell you about the thief.
 enum Trait { hair, scarf, shoes, snack, hand }
@@ -290,7 +289,6 @@ class Person {
   final Set<Question> caught = {};
   bool confessed = false;
   bool crossedOff = false;
-  bool accused = false;
 
   Person({
     required this.who,
@@ -309,7 +307,8 @@ class Person {
       liar && !confessed && q != Question.about && !caught.contains(q);
 }
 
-enum CaseResult { playing, solved, escaped }
+/// [wrong] means you blamed somebody innocent. You only get one go!
+enum CaseResult { playing, solved, wrong, escaped }
 
 class DetectiveCase {
   final CasePlace place;
@@ -320,7 +319,8 @@ class DetectiveCase {
   final int startTime;
   int time;
   int room = 0;
-  int wrongAccusations = 0;
+  /// Who you said did it.
+  Person? blamed;
   CaseResult result = CaseResult.playing;
 
   DetectiveCase._(this.place, this.difficulty, this.people, this.spots)
@@ -440,23 +440,18 @@ class DetectiveCase {
       ? 'Oh no! ${p.who.secret} But... I am NOT saying where I was at 8 o\'clock.'
       : 'Oh no! ${p.who.secret} That is what I was doing in the ${place.rooms[p.trueRoom]} at 8 o\'clock. I did not steal anything!';
 
+  /// You can only do this once in a case.
   bool accuse(Person p) {
-    if (p.thief) {
-      result = CaseResult.solved;
-      return true;
-    }
-    wrongAccusations++;
-    p.accused = true;
-    p.crossedOff = true;
-    spend(kWrongAccuseCost);
-    return false;
+    blamed = p;
+    result = p.thief ? CaseResult.solved : CaseResult.wrong;
+    return p.thief;
   }
 
-  /// 3 stars for getting it right first time with half an hour to spare.
+  /// 3 stars for solving it with an hour to spare, 2 for half an hour.
   int get stars {
     if (result != CaseResult.solved) return 0;
-    if (wrongAccusations == 0 && minutesLeft >= 30) return 3;
-    return wrongAccusations <= 1 ? 2 : 1;
+    if (minutesLeft >= 60) return 3;
+    return minutesLeft >= 30 ? 2 : 1;
   }
 
   /// Who fits all of [clues].

@@ -64,6 +64,14 @@ class Scene3D {
   /// Decals normally sort by depth. Turn this on to stack them in the order
   /// they're added instead, for things with lots of layers.
   bool decalsInOrder = false;
+
+  /// Tips over everything added while this is set: turned round a point, on
+  /// an axis, by an angle. For people falling over.
+  (V3, V3, double)? tip;
+
+  static V3 _turn(V3 v, V3 axis, double a) =>
+      v * cos(a) + axis.cross(v) * sin(a) + axis * (axis.dot(v) * (1 - cos(a)));
+
   int _decals = 0;
   int _groupN = 0;
 
@@ -135,6 +143,11 @@ class Scene3D {
     bool decal = false,
   }) {
     if (pts.length < 3) return;
+    final t = tip;
+    if (t != null) {
+      pts = [for (final p in pts) t.$1 + _turn(p - t.$1, t.$2, t.$3)];
+      if (normal != null) normal = _turn(normal, t.$2, t.$3);
+    }
     if (normal != null && normal.dot(eye - pts[0]) <= 0) return;
     var shade = 1.0;
     if (lit) {

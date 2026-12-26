@@ -6,8 +6,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:oscar_games/games/secret_detective/detective_3d.dart';
 import 'package:oscar_games/games/secret_detective/detective_case.dart';
+import 'package:oscar_games/games/secret_detective/detective_chat.dart';
 import 'package:oscar_games/games/secret_detective/detective_game.dart';
 import 'package:oscar_games/games/secret_detective/detective_puzzles.dart';
+import 'package:oscar_games/games/secret_detective/detective_style.dart';
 import 'package:oscar_games/services/save_service.dart';
 import 'package:oscar_games/services/sound_service.dart';
 
@@ -116,7 +118,10 @@ void main() {
     expect(fibber.lyingAbout(Question.where), false);
     expect(g.show(g.thief, SecretItem(g.thief.who)), true);
     expect(g.thief.crossedOff, false);
-    expect(g.accuse(honest), false);
+    final other = DetectiveCase.make(place: kPlaces[0], seed: 3);
+    expect(other.accuse(other.people.firstWhere((p) => !p.thief)), false);
+    expect(other.result, CaseResult.wrong);
+    expect(other.stars, 0);
     g.spend(1000);
     expect(g.result, CaseResult.escaped);
     expect(DetectiveCase.clock(g.time), '12:00 midnight');
@@ -208,7 +213,7 @@ void main() {
     });
   });
 
-  testWidgets('a whole case: talk, search, accuse and chase', (t) async {
+  testWidgets('a whole case: talk, accuse and arrest', (t) async {
     SharedPreferences.setMockInitialValues({});
     await SaveService.instance.init();
     t.view.physicalSize = const Size(390, 844) * 2;
@@ -253,12 +258,6 @@ void main() {
     await tap('notebook_close');
     await tap('bye');
 
-    // Accuse somebody innocent, then the thief.
-    final innocent = st.game.people.firstWhere((p) => !p.thief);
-    await tap('accuse');
-    await tap('accuse_${innocent.who.id}');
-    expect(find.text('WRONG!'), findsOneWidget);
-    await tap('note_ok');
     await tap('notebook');
     for (var i = 1; i < 4; i++) {
       await tap('tab_$i');
@@ -266,10 +265,116 @@ void main() {
     await tap('notebook_close');
     await tap('accuse');
     await tap('accuse_${st.game.thief.who.id}');
-    // Miss the thief: the police get them.
-    await wait(400);
+    // The police officer does the rest.
+    await wait(150);
     expect(find.text('CASE SOLVED!'), findsOneWidget);
     expect(SaveService.instance.getHighScore(kDetectiveId), 1);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('you can talk to everybody, and blame just one', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    await SaveService.instance.init();
+    t.view.physicalSize = const Size(390, 844);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    Future<void> wait(int n) async {
+      for (var i = 0; i < n; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    Future<void> tap(String key) async {
+      final f = find.byKey(Key(key));
+      await t.ensureVisible(f);
+      await t.pump();
+      await t.tap(f);
+      await wait(3);
+    }
+
+    for (var seed = 0; seed < 9; seed++) {
+      await t.pumpWidget(
+        MaterialApp(
+          home: DetectiveGameScreen(
+            key: ValueKey(seed),
+            place: kPlaces[seed % 3],
+            difficulty: seed ~/ 3,
+            seed: seed,
+          ),
+        ),
+      );
+      await wait(3);
+      await tap('start');
+      final st = t.state<DetectiveGameState>(find.byType(DetectiveGameScreen));
+      for (final (i, p) in st.game.people.indexed) {
+        if (i.isEven) {
+          await tap('notebook');
+          await t.dragUntilVisible(
+            find.byKey(Key('visit_${p.who.id}')),
+            find.byType(ListView),
+            const Offset(0, -120),
+          );
+          await tap('visit_${p.who.id}');
+        } else {
+          // The long way: use the map, then tap on them in the room.
+          if (st.game.room != p.room) {
+            await tap('map');
+            await tap('goto_${p.room}');
+          }
+          await wait(30);
+          await t.tapAt(st.scene().project(st.personPoint(p))!);
+        }
+        await wait(40);
+        expect(st.talk, p, reason: 'seed $seed ${p.who.name}');
+        for (final q in Question.values) {
+          await tap('ask_${q.name}');
+        }
+        for (var n = 0; n < 2; n++) {
+          await tap('chat');
+          await tap(n == 0 ? 'reply_a' : 'reply_b');
+        }
+        await tap('gossip');
+        await tap('about_${st.game.people.firstWhere((o) => o != p).who.id}');
+        await tap('gossip_done');
+        await tap('bye');
+      }
+      if (seed == 0) {
+        final innocent = st.game.people.firstWhere((p) => !p.thief);
+        await tap('accuse');
+        await tap('accuse_${innocent.who.id}');
+        await wait(150);
+        expect(find.text('WRONG PERSON!'), findsOneWidget);
+        expect(SaveService.instance.getHighScore(kDetectiveId), 0);
+      }
+    }
+    await t.pumpWidget(const SizedBox());
+  });
+
+  test('everybody has chats and gossip, and any detective look works', () {
+    for (final s in kSuspects) {
+      expect(kChats[s.id]!.length, 2);
+      expect(kGossip[s.id], isNotNull);
+    }
+    detectiveLook(null);
+    detectiveLook([99, -1]);
+    for (final (i, p) in kStyleParts.indexed) {
+      for (var n = 0; n < p.choices.length; n++) {
+        detectiveLook([for (var j = 0; j < kStyleParts.length; j++) j == i ? n : 0]);
+      }
+    }
+  });
+
+  testWidgets('your detective is saved', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    await SaveService.instance.init();
+    await t.pumpWidget(const MaterialApp(home: DetectiveStyleScreen()));
+    await t.pump();
+    await t.tap(find.byKey(const Key('style_0_back')));
+    await t.pump();
+    expect(find.text('Hair: Bald'), findsOneWidget);
+    await t.tap(find.byKey(const Key('style_done')));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(SaveService.instance.detectiveStyle!.first, 7);
     await t.pumpWidget(const SizedBox());
   });
 

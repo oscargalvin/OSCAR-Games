@@ -7,6 +7,7 @@ import '../../widgets/game_scaffold.dart';
 import 'detective_3d.dart';
 import 'detective_case.dart';
 import 'detective_game.dart';
+import 'detective_style.dart';
 import 'detective_ui.dart';
 
 /// The detective's office: pick a case and how hard it is.
@@ -34,18 +35,29 @@ class _DetectiveScreenState extends State<DetectiveScreen>
     super.dispose();
   }
 
-  void _play() => Navigator.of(context)
-      .push(
-        MaterialPageRoute(
-          builder: (_) => DetectiveGameScreen(
-            place: kPlaces[_place],
-            difficulty: _difficulty,
-          ),
+  Future<void> _style() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const DetectiveStyleScreen()),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _play() async {
+    // Make your detective before your first case.
+    if (SaveService.instance.detectiveStyle == null) {
+      await _style();
+      if (!mounted || SaveService.instance.detectiveStyle == null) return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DetectiveGameScreen(
+          place: kPlaces[_place],
+          difficulty: _difficulty,
         ),
-      )
-      .then((_) {
-        if (mounted) setState(() {});
-      });
+      ),
+    );
+    if (mounted) setState(() {});
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -63,7 +75,7 @@ class _DetectiveScreenState extends State<DetectiveScreen>
                 animation: _anim,
                 builder: (context, _) => CustomPaint(
                   painter: FacePainter(
-                    kDetectiveLook,
+                    myDetective,
                     whole: true,
                     time: _anim.value * 60,
                     turn: sin(_anim.value * pi * 2 * 12) * 0.4,
@@ -71,6 +83,14 @@ class _DetectiveScreenState extends State<DetectiveScreen>
                 ),
               ),
             ),
+            CaseButton(
+              'Change my detective',
+              key: const Key('style'),
+              icon: Icons.checkroom_rounded,
+              size: 14,
+              onTap: _style,
+            ),
+            const SizedBox(height: 12),
             Text(
               detectiveRank(solved),
               style: const TextStyle(
