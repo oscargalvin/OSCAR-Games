@@ -11,6 +11,7 @@ import 'detective_case.dart';
 
 const double kRoomHalf = 4.2;
 const double kRoomDeep = 5;
+const double kRoomFront = -2;
 const double kRoomHigh = 3.1;
 const Color kDark = Color(0xFF1A1A2E);
 const Color _wood = Color(0xFF8D5A34);
@@ -1142,13 +1143,36 @@ void addRoom(Scene3D s, RoomLook look, int seed) {
       );
     }
   }
+  // A rug in the middle.
+  void rug(double hx, double hy, Color c) => p([
+    V3(-hx, 0.9 - hy, 0), V3(hx, 0.9 - hy, 0), //
+    V3(hx, 0.9 + hy, 0), V3(-hx, 0.9 + hy, 0),
+  ], c, kUp);
+  final rugColour = Color.lerp(look.wall, const Color(0xFFB03A4A), 0.55)!;
+  rug(1.7, 1.15, Color.lerp(rugColour, _brass, 0.6)!);
+  rug(1.58, 1.03, rugColour);
+  rug(1.2, 0.7, Color.lerp(rugColour, Colors.white, 0.25)!);
+  if (!look.outside) {
+    p(
+      const [
+        V3(-w, kRoomFront, h), V3(w, kRoomFront, h), V3(w, d, h), V3(-w, d, h),
+      ],
+      Color.lerp(look.wall, Colors.white, 0.6)!,
+      const V3(0, 0, -1),
+    );
+  }
   const back = V3(0, -1, 0);
   final trim = Color.lerp(look.wall, Colors.white, 0.45)!;
   final low = Color.lerp(look.wall, kDark, 0.28)!;
-  void onBack(double x, double z, double hx, double hz, Color c) => p([
-    V3(x - hx, d, z - hz), V3(x + hx, d, z - hz), //
-    V3(x + hx, d, z + hz), V3(x - hx, d, z + hz),
-  ], c, back);
+  // Everything on the back wall is on the front wall too.
+  void onBack(double x, double z, double hx, double hz, Color c) {
+    for (final (y, n) in [(d, back), (kRoomFront, back * -1)]) {
+      p([
+        V3(x - hx, y, z - hz), V3(x + hx, y, z - hz), //
+        V3(x + hx, y, z + hz), V3(x - hx, y, z + hz),
+      ], c, n);
+    }
+  }
 
   if (look.outside) {
     // A starry sky, the sea and a railing.
@@ -1195,12 +1219,22 @@ void addRoom(Scene3D s, RoomLook look, int seed) {
       V3(w * side, y + hy, z + hz), V3(w * side, y - hy, z + hz),
     ], c, n);
     if (look.outside) {
+      onSide(1.5, 2.4, 12, 2.4, look.wall);
+      onSide(1.5, 0.55, 12, 0.55, const Color(0xFF1B4F8F));
       onSide(1.5, 0.5, 3.5, 0.04, Colors.white);
       onSide(1.5, 1.0, 3.5, 0.05, Colors.white);
     } else {
       onSide(1.5, h / 2, 3.5, h / 2, Color.lerp(look.wall, kDark, 0.1)!);
       onSide(1.5, 0.45, 3.5, 0.45, low);
       onSide(1.5, 0.92, 3.5, 0.04, trim);
+    }
+    if (!look.outside) {
+      // A painting.
+      onSide(0.2, 1.9, 0.75, 0.55, _brass);
+      onSide(0.2, 1.9, 0.65, 0.45, side < 0 ? const Color(0xFF90CAF9) : const Color(0xFFFFCC80));
+      onSide(0.2, 1.62, 0.65, 0.17, side < 0 ? const Color(0xFF43A047) : const Color(0xFF1E88E5));
+      onSide(0.45, 2.1, 0.12, 0.12, const Color(0xFFFFF59D));
+      onSide(-0.05, 1.82, 0.12, 0.2, side < 0 ? const Color(0xFF8D5A34) : Colors.white);
     }
     // The door to the next room.
     onSide(3.2, 1.05, 0.62, 1.08, trim);

@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -284,18 +286,59 @@ void main() {
     await t.ensureVisible(find.byKey(const Key('start')));
     await t.tap(find.byKey(const Key('start')));
     final st = t.state<DetectiveGameState>(find.byType(DetectiveGameScreen));
+    Future<void> wait(int n) async {
+      for (var i = 0; i < n; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+    }
+
     for (final s in st.game.spotsIn(0).where((s) => s.puzzle == null)) {
-      for (var i = 0; i < 30; i++) {
-        await t.pump(const Duration(milliseconds: 50));
-      }
-      await t.tapAt(st.scene().project(st.spotPoint(s))!);
-      for (var i = 0; i < 50; i++) {
-        await t.pump(const Duration(milliseconds: 50));
-      }
+      // From the middle, turn to look at it, then tap it.
+      st.walkTo(const Offset(0, 0.6));
+      await wait(30);
+      final to = st.spotPoint(s);
+      st.yaw = atan2(to.y - st.me.dy, to.x - st.me.dx);
+      await wait(2);
+      await t.tapAt(st.scene().project(to)!);
+      await wait(60);
       expect(s.searched, true, reason: 'slot ${s.slot}');
       await t.tap(find.byKey(const Key('note_ok')));
       await t.pump();
     }
+
+    // Walk about with the stick: you stay in the room and out of people.
+    final rnd = Random(4);
+    for (var i = 0; i < 60; i++) {
+      final a = rnd.nextDouble() * 2 * pi;
+      st.stick = Offset(cos(a), sin(a));
+      await wait(12);
+      expect(st.me.dx.abs(), lessThan(3.9));
+      expect(st.me.dy, inInclusiveRange(-1.7, 3.6));
+      for (final p in st.game.inRoom(0)) {
+        final at = st.personPoint(p);
+        expect((st.me - Offset(at.x, at.y)).distance, greaterThan(0.6));
+      }
+    }
+
+    // Go through the right-hand door.
+    st.stick = Offset.zero;
+    st.walkTo(const Offset(3.6, 3.2));
+    await wait(50);
+    await t.tap(find.byKey(const Key('prompt')));
+    await wait(5);
+    expect(st.game.room, 1);
+
+    // And push the real stick forwards.
+    await wait(40);
+    final before = st.me;
+    final stick = find.byKey(const Key('stick'));
+    final g = await t.startGesture(t.getCenter(stick));
+    await g.moveBy(const Offset(0, -45));
+    await wait(8);
+    await g.up();
+    expect(st.me.dy, greaterThan(before.dy + 0.5));
+    await wait(5);
+    expect(st.stick, Offset.zero);
     await t.pumpWidget(const SizedBox());
   });
 }

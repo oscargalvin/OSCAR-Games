@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 
 import '../../services/save_service.dart';
 import '../../services/sound_service.dart';
@@ -84,11 +85,18 @@ class DetectiveGameState extends State<DetectiveGameScreen>
   Offset me = const Offset(0, 0.8);
   Offset _going = const Offset(0, 0.8);
   VoidCallback? _arrive;
-  double _angle = -pi / 2;
+  double _angle = pi / 2;
   double _walk = 0;
 
-  // The camera.
-  double _camX = 0, _camGoal = 0;
+  // The camera follows behind you. [yaw] is the way it looks.
+  double yaw = pi / 2;
+  double _pitch = -0.2;
+
+  /// The walking stick: right and forwards, up to 1.
+  Offset stick = Offset.zero;
+
+  /// What the big button does here.
+  (String, IconData, VoidCallback)? _prompt;
   double _zoom = 0; // 0 sees the room, 1 is close up on somebody.
   double _talkTime = 0;
   Size _size = Size.zero;
@@ -110,8 +118,58 @@ class DetectiveGameState extends State<DetectiveGameScreen>
   void _tick(Duration now) {
     final dt = min(0.05, (now - _last).inMicroseconds / 1e6);
     _last = now;
+    final free = _panel == _Panel.none && _note == null;
+    final push = free ? _push() : Offset.zero;
+    if (push.distance > 0.1) {
+      _steer(push, dt);
+    } else {
+      _follow(dt);
+    }
+    final close = _panel == _Panel.talk ||
+        (_panel == _Panel.notebook && _use == NotebookUse.show);
+    _zoom += ((close ? 1 : 0) - _zoom) * min(1, dt * 7);
+    _talkTime = max(0, _talkTime - dt);
+    final prompt = free ? _nearby() : null;
+    if (prompt?.$1 != _prompt?.$1) {
+      setState(() => _prompt = prompt);
+    } else {
+      _prompt = prompt;
+    }
+    _clock.value += dt;
+  }
+
+  /// The stick, or the arrow keys and WASD.
+  Offset _push() {
+    final keys = HardwareKeyboard.instance;
+    bool on(LogicalKeyboardKey a, LogicalKeyboardKey b) =>
+        keys.isLogicalKeyPressed(a) || keys.isLogicalKeyPressed(b);
+    var x = stick.dx, y = stick.dy;
+    if (on(LogicalKeyboardKey.arrowLeft, LogicalKeyboardKey.keyA)) x -= 1;
+    if (on(LogicalKeyboardKey.arrowRight, LogicalKeyboardKey.keyD)) x += 1;
+    if (on(LogicalKeyboardKey.arrowUp, LogicalKeyboardKey.keyW)) y += 1;
+    if (on(LogicalKeyboardKey.arrowDown, LogicalKeyboardKey.keyS)) y -= 1;
+    final v = Offset(x, y);
+    return v.distance > 1 ? v / v.distance : v;
+  }
+
+  /// Walks the way you push. Going sideways turns the camera a bit too, so
+  /// you can get about with one thumb.
+  void _steer(Offset push, double dt) {
+    _arrive = null;
+    yaw -= push.dx * dt * 1.5;
+    final ahead = Offset(cos(yaw), sin(yaw));
+    final right = Offset(sin(yaw), -cos(yaw));
+    final v = ahead * push.dy + right * push.dx;
+    me = _keepOut(me + v * (3.4 * dt));
+    _going = me;
+    _angle = atan2(v.dy, v.dx);
+    _walk += dt * 11 * push.distance;
+  }
+
+  /// Walks to whatever you tapped.
+  void _follow(double dt) {
     final gap = _going - me;
-    final step = 5.5 * dt;
+    final step = 5.0 * dt;
     if (gap.distance > step) {
       me += gap / gap.distance * step;
       _angle = atan2(gap.dy, gap.dx);
@@ -123,27 +181,80 @@ class DetectiveGameState extends State<DetectiveGameScreen>
       _arrive = null;
       then?.call();
     }
-    _camX += (_camGoal - _camX) * min(1, dt * 6);
-    final close = _panel == _Panel.talk ||
-        (_panel == _Panel.notebook && _use == NotebookUse.show);
-    _zoom += ((close ? 1 : 0) - _zoom) * min(1, dt * 7);
-    _talkTime = max(0, _talkTime - dt);
-    _clock.value += dt;
+  }
+
+  /// Stops you walking through walls, furniture and people.
+  Offset _keepOut(Offset at) {
+    void out(Offset mid, double r) {
+      final gap = at - mid;
+      if (gap.distance < r && gap.distance > 0.001) {
+        at = mid + gap / gap.distance * r;
+      }
+    }
+
+    for (final sp in game.spotsIn(game.room)) {
+      final (o, half, _) = _place(sp);
+      if (o.dy < 3) out(o, half + 0.3);
+    }
+    for (final p in game.inRoom(game.room)) {
+      out(_spotOf(p), 0.65);
+    }
+    return Offset(at.dx.clamp(-3.8, 3.8), at.dy.clamp(-1.6, 3.55));
+  }
+
+  /// Where you stand to search [s].
+  Offset _standAt(Spot s) {
+    final (o, half, _) = _place(s);
+    return o.dy > 3
+        ? Offset(o.dx.clamp(-3.4, 3.4), 3.45)
+        : Offset(o.dx - o.dx.sign * (half + 0.4), o.dy);
+  }
+
+  (String, IconData, VoidCallback)? _nearby() {
+    (String, IconData, VoidCallback)? best;
+    var far = 1e9;
+    void could(double d, double reach, String text, IconData icon, VoidCallback go) {
+      if (d > reach || d >= far) return;
+      far = d;
+      best = (text, icon, go);
+    }
+
+    for (final p in game.inRoom(game.room)) {
+      could(
+        (_spotOf(p) - me).distance - 0.65,
+        0.9,
+        'Talk to ${p.who.name}',
+        Icons.chat_rounded,
+        () => _goTalk(p),
+      );
+    }
+    for (final s in game.spotsIn(game.room)) {
+      if (s.searched) continue;
+      could(
+        (_standAt(s) - me).distance,
+        1.0,
+        s.slot < 0
+            ? 'Open the locked box'
+            : 'Search the ${_room.props[s.slot].title}',
+        s.slot < 0 ? Icons.lock_rounded : Icons.search_rounded,
+        () => _goSearch(s),
+      );
+    }
+    for (final side in [-1, 1]) {
+      could(
+        (Offset(3.8 * side, 3.2) - me).distance,
+        0.9,
+        'Go to the ${game.place.rooms[(game.room + side) % 5]}',
+        Icons.meeting_room_rounded,
+        () => _nextRoom(side),
+      );
+    }
+    return best;
   }
 
   // --- The camera ----------------------------------------------------------
 
   bool get _wide => _size.width > _size.height;
-
-  double get _scale =>
-      _wide
-      // Sideways there's room for everything; upright you drag to see it all.
-      ? min(_size.width / 9, _size.height / 5.5)
-      : min(_size.width / 4, _size.height / 6.2);
-
-  double get _camLimit => max(0, 4.3 - _size.width / 2 / _scale);
-
-  void _look(double x) => _camGoal = x.clamp(-_camLimit, _camLimit);
 
   Offset _spotOf(Person p) {
     final i = game.inRoom(p.room).indexOf(p);
@@ -155,36 +266,42 @@ class DetectiveGameState extends State<DetectiveGameScreen>
     final w = _size.width, h = _size.height;
     final t = talk == null ? const Offset(0, 2.6) : _spotOf(talk!);
     final tall = talk == null ? 1.0 : lookOf(talk!.who).size;
+    // Behind your shoulder, or face to face with somebody.
     final eye = V3(
-      mix(_camX, t.dx),
-      mix(-6.2, t.dy - 3.4),
-      mix(4.0, 1.5 * tall),
+      mix(me.dx - cos(yaw) * 3.3, t.dx),
+      mix(me.dy - sin(yaw) * 3.3, t.dy - 3.4),
+      mix(2.3, 1.5 * tall),
     );
-    final fwd = V3(0, 1, mix(-0.36, -0.07));
-    final roomY = _wide ? h * 0.56 : h * 0.47;
+    final fwd = V3(mix(cos(yaw), 0), mix(sin(yaw), 1), mix(_pitch, -0.07));
     // Close up, they go in the part of the screen the panel leaves free.
     final face = _wide
         ? Offset(w * 0.24, h * 0.5)
         : Offset(w * 0.5, h * 0.3);
     final near = 3.4 * (_wide ? min(w * 0.26, h * 0.42) : min(w * 0.45, h * 0.24));
+    final focal = _wide ? h * 0.95 : max(h * 0.56, w * 0.85);
     return Scene3D(
       eye,
       fwd,
-      mix(_scale * 9.1, near),
-      Offset(mix(w / 2, face.dx), mix(roomY, face.dy)),
+      mix(focal, near),
+      Offset(mix(w / 2, face.dx), mix(h * (_wide ? 0.5 : 0.46), face.dy)),
       fogFar: 1e9,
       fogMax: 0,
     )..decalsInOrder = true;
   }
 
+  /// Whether something at [at] would be right in front of the camera.
+  bool blocks(Scene3D s, Offset at) => s.depthOf(V3(at.dx, at.dy, 1)) < 1.5;
+
   Rect? _bounds(Scene3D s, Offset at, double half, double high) {
     Rect? r;
     for (final dx in [-half, half]) {
-      for (final z in [0.0, high]) {
-        final p = s.project(V3(at.dx + dx, at.dy - 0.2, z));
-        if (p == null) return null;
-        final q = Rect.fromCircle(center: p, radius: 1);
-        r = r == null ? q : r.expandToInclude(q);
+      for (final dy in [-0.3, 0.3]) {
+        for (final z in [0.0, high]) {
+          final p = s.project(V3(at.dx + dx, at.dy + dy, z));
+          if (p == null) return null;
+          final q = Rect.fromCircle(center: p, radius: 1);
+          r = r == null ? q : r.expandToInclude(q);
+        }
       }
     }
     return r;
@@ -201,6 +318,7 @@ class DetectiveGameState extends State<DetectiveGameScreen>
 
   /// The middle of somebody, and of a place to search (for tests).
   V3 personPoint(Person p) => V3(_spotOf(p).dx, _spotOf(p).dy, 1);
+  void walkTo(Offset to) => _going = to;
   V3 spotPoint(Spot s) {
     final (o, _, high) = _place(s);
     return V3(o.dx, o.dy - 0.2, high * 0.6);
@@ -216,20 +334,20 @@ class DetectiveGameState extends State<DetectiveGameScreen>
       final spot = _spotOf(p);
       final r = _bounds(s, spot, 0.42, 2.0);
       if (r != null && r.inflate(4).contains(at)) {
-        hits.add((spot.dy, () => _goTalk(p)));
+        hits.add((s.depthOf(V3(spot.dx, spot.dy, 1)), () => _goTalk(p)));
       }
     }
     for (final sp in game.spotsIn(game.room)) {
       final (o, half, high) = _place(sp);
       final r = _bounds(s, o, half, high);
-      if (r != null && r.inflate(6).contains(at)) {
-        hits.add((o.dy, () => _goSearch(sp)));
+      if (r != null && !blocks(s, o) && r.inflate(6).contains(at)) {
+        hits.add((s.depthOf(V3(o.dx, o.dy, 1)), () => _goSearch(sp)));
       }
     }
     for (final side in [-1, 1]) {
       final p = s.project(V3(4.2 * side, 3.2, 1));
-      if (p != null && (p - at).distance < 34) {
-        hits.add((9, () => _nextRoom(side)));
+      if (p != null && (p - at).distance < 50) {
+        hits.add((90, () => _nextRoom(side)));
       }
     }
     if (hits.isEmpty) return;
@@ -238,19 +356,17 @@ class DetectiveGameState extends State<DetectiveGameScreen>
   }
 
   void _go(Offset to, VoidCallback then) {
+    stick = Offset.zero;
     _going = to;
-    _look(to.dx);
     _arrive = then;
   }
 
   void _goSearch(Spot s) {
-    final (o, half, _) = _place(s);
+    final (o, _, _) = _place(s);
     SoundService.instance.play(GameSound.tap);
-    final to = o.dy > 3
-        ? Offset(o.dx, 3.45)
-        : Offset(o.dx - o.dx.sign * (half + 0.4), o.dy);
-    _go(to, () {
+    _go(_standAt(s), () {
       if (!mounted) return;
+      _angle = atan2(o.dy - me.dy, o.dx - me.dx);
       setState(() => _search(s));
     });
   }
@@ -306,6 +422,7 @@ class DetectiveGameState extends State<DetectiveGameScreen>
     final o = _spotOf(p);
     _go(Offset(o.dx, o.dy - 0.95), () {
       if (!mounted) return;
+      yaw = pi / 2;
       setState(() {
         talk = p;
         _asked = null;
@@ -330,9 +447,10 @@ class DetectiveGameState extends State<DetectiveGameScreen>
       talk = null;
       _arrive = null;
       me = Offset(from == 0 ? 0 : -from * 3.4, from == 0 ? 0.2 : 3.0);
-      _going = const Offset(0, 0.8);
-      _look(0);
-      _camX = _camGoal;
+      _going = const Offset(0, 0.6);
+      yaw = pi / 2;
+      _pitch = -0.2;
+      stick = Offset.zero;
     });
   }
 
@@ -403,6 +521,7 @@ class DetectiveGameState extends State<DetectiveGameScreen>
   void _open(_Panel p, [NotebookUse use = NotebookUse.read]) {
     SoundService.instance.play(GameSound.tap);
     setState(() {
+      stick = Offset.zero;
       _back = _panel;
       _use = use;
       _panel = p;
@@ -425,11 +544,7 @@ class DetectiveGameState extends State<DetectiveGameScreen>
       backgroundColor: kNight,
       body: LayoutBuilder(
         builder: (context, box) {
-          final size = box.biggest;
-          if (size != _size) {
-            _size = size;
-            _look(_camGoal);
-          }
+          _size = box.biggest;
           return Stack(
             children: [
               Positioned.fill(
@@ -439,7 +554,8 @@ class DetectiveGameState extends State<DetectiveGameScreen>
                   onPanUpdate: (d) {
                     if (_panel == _Panel.none) {
                       if (!_dragged) setState(() => _dragged = true);
-                      _look(_camGoal - d.delta.dx / _scale);
+                      yaw += d.delta.dx * 0.007;
+                      _pitch = (_pitch + d.delta.dy * 0.003).clamp(-0.5, 0.05);
                     }
                   },
                   child: CustomPaint(painter: _RoomPainter(this)),
@@ -514,15 +630,24 @@ class DetectiveGameState extends State<DetectiveGameScreen>
                 heightFactor: 1,
                 child: _roomName(),
               ),
-              if (!_dragged && _camLimit > 0.5)
-                const Padding(
-                  padding: EdgeInsets.only(top: 4),
-                  child: Text(
-                    '< drag to look around >',
+              if (!_dragged)
+                Container(
+                  margin: const EdgeInsets.only(top: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xCC14182E),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Text(
+                    'Stick to walk · drag to look round · tap things',
+                    textAlign: TextAlign.center,
                     style: TextStyle(
                       color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
@@ -638,50 +763,34 @@ class DetectiveGameState extends State<DetectiveGameScreen>
     ),
   );
 
-  Widget _arrow(int by) => IconButton(
-      key: Key(by < 0 ? 'room_left' : 'room_right'),
-      tooltip: game.place.rooms[(game.room + by) % 5],
-      style: IconButton.styleFrom(
-        backgroundColor: const Color(0xDD14182E),
-        minimumSize: Size(46, _wide ? 46 : 60),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-      onPressed: () => _nextRoom(by),
-      icon: Icon(
-        by < 0 ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
-        color: kLamp,
-        size: 30,
-      ),
-    );
-
-  Widget _doors() {
-    // Sideways, the arrows go in the bottom bar so they don't hide anything.
-    if (_wide) return const SizedBox.expand();
-    return Align(
-      alignment: Alignment.bottomCenter,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            _arrow(-1),
-            _arrow(1),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _bottomBar() => _wide
-      ? Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Row(
-            children: [_arrow(-1), Expanded(child: _buttons()), _arrow(1)],
+  /// The walking stick, and a button for whatever you're next to.
+  Widget _doors() => Padding(
+    padding: const EdgeInsets.fromLTRB(10, 4, 10, 6),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        _WalkStick(onMove: (v) => stick = v),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Align(
+            alignment: Alignment.bottomRight,
+            child: _prompt == null
+                ? const SizedBox.shrink()
+                : CaseButton(
+                    _prompt!.$1,
+                    key: const Key('prompt'),
+                    icon: _prompt!.$2,
+                    size: 16,
+                    color: Colors.white,
+                    onTap: () => _prompt?.$3(),
+                  ),
           ),
-        )
-      : _buttons();
+        ),
+      ],
+    ),
+  );
 
-  Widget _buttons() => Center(
+  Widget _bottomBar() => Center(
     heightFactor: 1,
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 560),
@@ -923,7 +1032,7 @@ class DetectiveGameState extends State<DetectiveGameScreen>
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 10),
-        const _Tip(Icons.search_rounded, 'Tap furniture to search. Everything you do uses up time.'),
+        const _Tip(Icons.search_rounded, 'Walk about in 3D. Tap furniture to search it. Everything uses up time.'),
         const _Tip(Icons.chat_rounded, 'Tap people to ask questions. Fibbers look shifty!'),
         const _Tip(Icons.science_rounded, 'Some clues are tricks. Test them in the lab.'),
         const _Tip(Icons.visibility_rounded, 'Everybody has a secret. Find it to see if they are innocent.'),
@@ -1161,6 +1270,57 @@ class DetectiveGameState extends State<DetectiveGameScreen>
   }
 }
 
+/// Push it the way you want to walk.
+class _WalkStick extends StatefulWidget {
+  final void Function(Offset) onMove;
+  const _WalkStick({required this.onMove});
+
+  @override
+  State<_WalkStick> createState() => _WalkStickState();
+}
+
+class _WalkStickState extends State<_WalkStick> {
+  static const double _r = 56;
+  Offset _at = Offset.zero;
+
+  void _move(Offset local) {
+    var v = (local - const Offset(_r, _r)) / (_r * 0.75);
+    if (v.distance > 1) v = v / v.distance;
+    setState(() => _at = v);
+    widget.onMove(Offset(v.dx, -v.dy));
+  }
+
+  void _stop() {
+    setState(() => _at = Offset.zero);
+    widget.onMove(Offset.zero);
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    key: const Key('stick'),
+    onPanDown: (d) => _move(d.localPosition),
+    onPanUpdate: (d) => _move(d.localPosition),
+    onPanEnd: (_) => _stop(),
+    onPanCancel: _stop,
+    child: Container(
+      width: _r * 2,
+      height: _r * 2,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: const Color(0x8814182E),
+        border: Border.all(color: kLamp, width: 3),
+      ),
+      alignment: Alignment(_at.dx * 0.8, _at.dy * 0.8),
+      child: Container(
+        width: 48,
+        height: 48,
+        decoration: const BoxDecoration(shape: BoxShape.circle, color: kLamp),
+        child: const Icon(Icons.open_with_rounded, color: kInkBlue),
+      ),
+    ),
+  );
+}
+
 class _Tip extends StatelessWidget {
   final IconData icon;
   final String text;
@@ -1203,6 +1363,7 @@ class _RoomPainter extends CustomPainter {
     final s = st.scene();
     addRoom(s, room, g.room);
     for (final (i, p) in room.props.indexed) {
+      if (st.blocks(s, kPropSpots[i])) continue;
       addProp(s, p, kPropSpots[i].dx, kPropSpots[i].dy, t);
     }
     final spots = g.spotsIn(g.room);
@@ -1218,6 +1379,7 @@ class _RoomPainter extends CustomPainter {
       final o = kPeopleSpots[i.clamp(0, 1)];
       final me = st.talk == p && close;
       if (close && !me) continue;
+      if (!close && st.blocks(s, o)) continue;
       final lying = talking == p &&
           st._asked != null &&
           p.lyingAbout(st._asked!);
@@ -1227,7 +1389,10 @@ class _RoomPainter extends CustomPainter {
         lookOf(p.who),
         o.dx,
         o.dy,
-        -pi / 2 + sin(t * 0.7 + i * 2) * (me ? 0.06 : 0.3),
+        me || (st.me - o).distance > 3
+            ? -pi / 2 + sin(t * 0.7 + i * 2) * (me ? 0.06 : 0.3)
+            // They turn to look at you when you're near.
+            : atan2(st.me.dy - o.dy, st.me.dx - o.dx),
         time: t + i * 1.7,
         eyes: lying ? sin(t * 7).sign : sin(t * 0.9 + i) * 0.35,
         talking: talking == p && st._talkTime > 0,
@@ -1253,7 +1418,8 @@ class _RoomPainter extends CustomPainter {
     for (final sp in spots) {
       final (o, _, high) = st._place(sp);
       final bob = sin(t * 3 + sp.slot) * 0.05;
-      var at = s.project(V3(o.dx, o.dy - 0.2, min(2.75, high + 0.25) + bob));
+      if (st.blocks(s, o)) continue;
+      var at = s.project(V3(o.dx, o.dy, min(2.75, high + 0.25) + bob));
       if (at == null) continue;
       at = Offset(at.dx, max(at.dy, st._wide ? 78 : 120));
       if (sp.searched) {
@@ -1268,6 +1434,7 @@ class _RoomPainter extends CustomPainter {
     }
     for (final (i, p) in g.inRoom(g.room).indexed) {
       final o = kPeopleSpots[i.clamp(0, 1)];
+      if (st.blocks(s, o)) continue;
       final at = s.project(V3(o.dx, o.dy, 2.12 * lookOf(p.who).size + 0.12));
       if (at == null) continue;
       final hat = lookOf(p.who).hat == Hat.chef || lookOf(p.who).hat == Hat.top;
