@@ -379,6 +379,7 @@ void _addHead(
   final h = k.hair;
   if (k.style != HairStyle.bald) {
     _ball(s, at(-0.045, 0, up + 0.055), 0.232 * m, h, tall: 1.03);
+    _ball(s, at(-0.095, 0, up - 0.02), 0.2 * m, h);
   }
   switch (k.style) {
     case HairStyle.bun:
