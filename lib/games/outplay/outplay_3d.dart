@@ -60,6 +60,11 @@ class Scene3D {
   final List<_Item> _items = [];
   List<_Tri>? _group;
   double _groupSum = 0;
+
+  /// Decals normally sort by depth. Turn this on to stack them in the order
+  /// they're added instead, for things with lots of layers.
+  bool decalsInOrder = false;
+  int _decals = 0;
   int _groupN = 0;
 
   Scene3D._(
@@ -155,7 +160,9 @@ class Scene3D {
     final ys = [for (final p in cam) centre.dy - p.y / p.z * focal];
     final out = floor ? _floor : (_group ?? <_Tri>[]);
     // Decals (eyes, bricks) go on top of everything else in their group.
-    final sortDepth = decal && _group != null ? depth - 1e6 : depth;
+    final sortDepth = decal && _group != null
+        ? (decalsInOrder ? -1e6 - _decals++ : depth - 1e6)
+        : depth;
     for (var i = 1; i < cam.length - 1; i++) {
       out.add(
         _Tri(sortDepth, xs[0], ys[0], xs[i], ys[i], xs[i + 1], ys[i + 1], c),

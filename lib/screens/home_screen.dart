@@ -20,6 +20,7 @@ import '../games/boost_ball/boost_ball_screen.dart';
 import '../games/zombie_attack/zombie_screen.dart';
 import '../games/pie_splat/pie_splat_screen.dart';
 import '../games/bonk_blobs/bonk_blobs_screen.dart';
+import '../games/secret_detective/detective_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -30,6 +31,20 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   late final List<GameInfo> games = [
+    GameInfo(
+      id: 'secret_detective',
+      title: 'The Secret Detective',
+      subtitle: 'Catch the treasure thief',
+      description:
+          'Search the rooms, collect clues, spot the fibbers and catch the '
+          'thief before midnight. There is a new mystery every time!',
+      icon: Icons.person_search_rounded,
+      color: AppTheme.warning,
+      secondaryColor: AppTheme.purple,
+      screenBuilder: () => const DetectiveScreen(),
+      difficulty: 'Easy',
+      genre: 'Mystery',
+    ),
     GameInfo(
       id: 'bonk_blobs',
       title: 'Bonk Blobs',
@@ -228,6 +243,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // Hand-picked tile colours so neighbouring games never clash.
   static const Map<String, Color> _tileColors = {
+    'secret_detective': Color(0xFFFFE08A), // lamplight
     'bonk_blobs': Color(0xFFC9A7FF), // jelly grape
     'pie_splat': Color(0xFFFFB38A), // custard peach
     'outplay': Color(0xFF4FC3F7), // arena blue
@@ -267,6 +283,9 @@ class _HomeScreenState extends State<HomeScreen> {
       case 'outplay':
         final w = save.getHighScore('outplay');
         return w > 0 ? w : null;
+      case 'secret_detective':
+        final d = save.getHighScore('secret_detective');
+        return d > 0 ? d : null;
       case 'bonk_blobs':
         final b = save.getHighScore('bonk_blobs');
         return b > 0 ? b : null;

@@ -24,6 +24,9 @@ import 'package:oscar_games/games/pie_splat/pie_splat_screen.dart';
 import 'package:oscar_games/games/outplay/outplay_game.dart';
 import 'package:oscar_games/games/outplay/outplay_screen.dart';
 import 'package:oscar_games/games/reaction/reaction_screen.dart';
+import 'package:oscar_games/games/secret_detective/detective_case.dart';
+import 'package:oscar_games/games/secret_detective/detective_game.dart';
+import 'package:oscar_games/games/secret_detective/detective_screen.dart';
 import 'package:oscar_games/games/snake/snake_screen.dart';
 import 'package:oscar_games/games/target_shooter/models/game_world.dart';
 import 'package:oscar_games/games/target_shooter/models/player_data.dart';
@@ -103,6 +106,9 @@ final _screens = <String, Widget Function()>{
     bots: 3,
     arena: BonkArena.volcano,
   ),
+  'secret_detective': () => const DetectiveScreen(),
+  'secret_detective_case': () =>
+      DetectiveGameScreen(place: kPlaces[1], difficulty: 2, seed: 1),
   'pie_splat': () => const PieSplatScreen(),
   'pie_splat_game': () => const PieSplatGameScreen(seed: 1),
   'pie_splat_setup': () => const PieSplatSetupScreen(),

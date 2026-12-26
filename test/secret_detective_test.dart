@@ -1,0 +1,301 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:oscar_games/games/secret_detective/detective_3d.dart';
+import 'package:oscar_games/games/secret_detective/detective_case.dart';
+import 'package:oscar_games/games/secret_detective/detective_game.dart';
+import 'package:oscar_games/games/secret_detective/detective_puzzles.dart';
+import 'package:oscar_games/services/save_service.dart';
+import 'package:oscar_games/services/sound_service.dart';
+
+Iterable<DetectiveCase> _cases(int n) sync* {
+  for (var d = 0; d < 3; d++) {
+    for (var i = 0; i < n; i++) {
+      yield DetectiveCase.make(
+        place: kPlaces[i % 3],
+        difficulty: d,
+        seed: i * 7 + d,
+      );
+    }
+  }
+}
+
+void main() {
+  setUpAll(() {
+    if (!SoundService.instance.isMuted) SoundService.instance.toggleMute();
+  });
+
+  test('every mystery can be solved from its real clues', () {
+    for (final g in _cases(400)) {
+      final clues = [for (final s in g.spots) s.find].whereType<Clue>();
+      final real = clues.where((c) => !c.trick);
+      expect(DetectiveCase.fitting(g.people, real), [g.thief]);
+      expect(clues.where((c) => c.trick).length, g.difficulty == 2 ? 2 : 1);
+      for (final c in clues) {
+        expect(g.thief.traits[c.trait] == c.value, !c.trick);
+      }
+      // Locked boxes only hold good things.
+      for (final s in g.spots.where((s) => s.puzzle != null)) {
+        expect(s.find is Proof || (s.find is Clue && !(s.find! as Clue).trick), true);
+      }
+      final proof = g.spots.map((s) => s.find).whereType<Proof>();
+      expect(proof.any((p) => p.innocent == g.thief.who), false);
+    }
+  });
+
+  test('everybody has one secret, and nobody is squashed in a room', () {
+    for (final g in _cases(200)) {
+      final items = g.spots.map((s) => s.find).whereType<SecretItem>();
+      expect({for (final i in items) i.owner}, {for (final p in g.people) p.who});
+      expect(items.length, g.people.length);
+      for (var r = 0; r < 5; r++) {
+        expect(g.inRoom(r).length, lessThan(3));
+      }
+    }
+  });
+
+  test('fibbers clash with somebody honest, and tips are fair', () {
+    for (final g in _cases(300)) {
+      final honest = g.people.where((p) => !p.liar);
+      for (final p in g.people) {
+        final v = g.thief.traits[p.tip.$1];
+        if (p.liar) {
+          expect(honest.where((h) => h.claimRoom == p.claimRoom).length, 1);
+          expect(p.trueRoom == p.claimRoom, false);
+          expect(v, p.tip.$2);
+        } else {
+          expect(p.trueRoom, p.claimRoom);
+          expect(v == p.tip.$2, false);
+        }
+        expect(g.thief.traits[p.trueTip.$1] == p.trueTip.$2, false);
+      }
+      expect(g.thief.liar, true);
+    }
+  });
+
+  test('there is time to search and ask everything on the way round', () {
+    for (final g in _cases(200)) {
+      for (var r = 0; r < 5; r++) {
+        g.goTo(r);
+        for (final s in g.spotsIn(r)) {
+          // On Easy you can see which places are worth a look.
+          if (g.difficulty > 0 || s.find != null) g.search(s);
+        }
+        for (final p in g.inRoom(r)) {
+          g.ask(p, Question.where);
+          g.ask(p, Question.about);
+        }
+      }
+      for (final c in g.clues) {
+        g.test(c);
+      }
+      expect(g.result, CaseResult.playing, reason: 'level ${g.difficulty}');
+      expect(g.minutesLeft, greaterThan(10));
+      final fit = DetectiveCase.fitting(g.people, g.clues.where((c) => !c.trick));
+      expect(g.accuse(fit.single), true);
+      expect(g.stars, greaterThan(0));
+    }
+  });
+
+  test('lies, secrets and wrong guesses', () {
+    final g = DetectiveCase.make(place: kPlaces[0], difficulty: 1, seed: 3);
+    final honest = g.people.firstWhere((p) => !p.liar);
+    final fibber = g.people.firstWhere((p) => p.liar && !p.thief);
+    g.ask(fibber, Question.where);
+    final before = g.time;
+    expect(g.callLie(fibber, Question.where), true);
+    expect(g.time, before);
+    expect(g.callLie(honest, Question.where), false);
+    expect(g.time, before + kWrongLieCost);
+    expect(g.show(honest, SecretItem(fibber.who)), false);
+    expect(g.show(fibber, SecretItem(fibber.who)), true);
+    expect(fibber.crossedOff, true);
+    expect(fibber.lyingAbout(Question.where), false);
+    expect(g.show(g.thief, SecretItem(g.thief.who)), true);
+    expect(g.thief.crossedOff, false);
+    expect(g.accuse(honest), false);
+    g.spend(1000);
+    expect(g.result, CaseResult.escaped);
+    expect(DetectiveCase.clock(g.time), '12:00 midnight');
+  });
+
+  test('every room has its furniture and every suspect a look', () {
+    for (final p in kPlaces) {
+      expect(kRoomLooks[p.id]!.length, p.rooms.length);
+      for (final r in kRoomLooks[p.id]!) {
+        expect(r.props.length, kPropSpots.length);
+      }
+    }
+    for (final s in kSuspects) {
+      expect(lookOf(s).hair, kTraitColours[s.hair]);
+    }
+  });
+
+  group('puzzles', () {
+    Future<List<int>> open(WidgetTester t, PuzzleKind k, int seed) async {
+      final log = [0, 0];
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: DetectivePuzzle(
+                kind: k,
+                seed: seed,
+                onSolved: () => log[0]++,
+                onWrong: () => log[1]++,
+                onClose: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      return log;
+    }
+
+    testWidgets('the safe opens with the right numbers', (t) async {
+      final log = await open(t, PuzzleKind.safe, 5);
+      Future<void> press(int n) async {
+        await t.tap(find.byKey(Key('safe_$n')));
+        await t.pump();
+      }
+
+      final code = [for (final r in safeRiddles(5)) r.$2];
+      for (final n in code) {
+        await press((n + 1) % 10);
+      }
+      expect(log, [0, 1]);
+      for (final n in code) {
+        await press(n);
+      }
+      expect(log, [1, 1]);
+    });
+
+    testWidgets('the code can be read for every word', (t) async {
+      for (var seed = 0; seed < 25; seed++) {
+        await t.pumpWidget(const SizedBox());
+        final log = await open(t, PuzzleKind.code, seed);
+        for (final l in codeWord(seed).split('')) {
+          await t.tap(find.byKey(Key('code_$l')));
+          await t.pump();
+        }
+        expect(log, [1, 0]);
+      }
+    });
+
+    testWidgets('the picture can be mended', (t) async {
+      final log = await open(t, PuzzleKind.picture, 2);
+      final st = t.state<PicturePuzzleState>(find.byType(PicturePuzzle));
+      for (var i = 0; i < 9; i++) {
+        if (st.order[i] == i) continue;
+        await t.tap(find.byKey(Key('piece_$i')));
+        await t.pump();
+        await t.tap(find.byKey(Key('piece_${st.order.indexOf(i)}')));
+        await t.pump();
+      }
+      expect(log, [1, 0]);
+    });
+
+    testWidgets('only one finger fits', (t) async {
+      final log = await open(t, PuzzleKind.fingerprint, 4);
+      final a = printAnswer(4);
+      await t.tap(find.byKey(Key('print_${(a + 1) % 4}')));
+      await t.pump();
+      await t.tap(find.byKey(Key('print_$a')));
+      expect(log, [1, 1]);
+    });
+  });
+
+  testWidgets('a whole case: talk, search, accuse and chase', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    await SaveService.instance.init();
+    t.view.physicalSize = const Size(390, 844) * 2;
+    t.view.devicePixelRatio = 2;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      MaterialApp(home: DetectiveGameScreen(place: kPlaces[0], seed: 11)),
+    );
+    Future<void> wait([int n = 20]) async {
+      for (var i = 0; i < n; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    Future<void> tap(String key) async {
+      final f = find.byKey(Key(key));
+      await t.ensureVisible(f);
+      await t.pump();
+      await t.tap(f);
+      await wait(4);
+    }
+
+    await wait(4);
+    await tap('start');
+    final st = t.state<DetectiveGameState>(find.byType(DetectiveGameScreen));
+
+    // Go to a room with somebody in it and tap on them.
+    final p = st.game.people.first;
+    if (p.room != 0) {
+      await tap('map');
+      await tap('goto_${p.room}');
+    }
+    await wait();
+    final at = st.scene().project(st.personPoint(p))!;
+    await t.tapAt(at);
+    await wait(40);
+    expect(st.talk, p);
+    await tap('ask_where');
+    expect(find.textContaining('At 8 o\'clock'), findsOneWidget);
+    await tap('ask_about');
+    await tap('show');
+    await tap('notebook_close');
+    await tap('bye');
+
+    // Accuse somebody innocent, then the thief.
+    final innocent = st.game.people.firstWhere((p) => !p.thief);
+    await tap('accuse');
+    await tap('accuse_${innocent.who.id}');
+    expect(find.text('WRONG!'), findsOneWidget);
+    await tap('note_ok');
+    await tap('notebook');
+    for (var i = 1; i < 4; i++) {
+      await tap('tab_$i');
+    }
+    await tap('notebook_close');
+    await tap('accuse');
+    await tap('accuse_${st.game.thief.who.id}');
+    // Miss the thief: the police get them.
+    await wait(400);
+    expect(find.text('CASE SOLVED!'), findsOneWidget);
+    expect(SaveService.instance.getHighScore(kDetectiveId), 1);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('searching every place in the first room works', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    await SaveService.instance.init();
+    t.view.physicalSize = const Size(1024, 768);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      MaterialApp(home: DetectiveGameScreen(place: kPlaces[2], seed: 5)),
+    );
+    await t.pump(const Duration(milliseconds: 100));
+    await t.ensureVisible(find.byKey(const Key('start')));
+    await t.tap(find.byKey(const Key('start')));
+    final st = t.state<DetectiveGameState>(find.byType(DetectiveGameScreen));
+    for (final s in st.game.spotsIn(0).where((s) => s.puzzle == null)) {
+      for (var i = 0; i < 30; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      await t.tapAt(st.scene().project(st.spotPoint(s))!);
+      for (var i = 0; i < 50; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      expect(s.searched, true, reason: 'slot ${s.slot}');
+      await t.tap(find.byKey(const Key('note_ok')));
+      await t.pump();
+    }
+    await t.pumpWidget(const SizedBox());
+  });
+}
