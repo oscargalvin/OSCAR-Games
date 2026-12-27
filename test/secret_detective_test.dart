@@ -53,8 +53,13 @@ void main() {
       final items = g.spots.map((s) => s.find).whereType<SecretItem>();
       expect({for (final i in items) i.owner}, {for (final p in g.people) p.who});
       expect(items.length, g.people.length);
-      for (var r = 0; r < 5; r++) {
-        expect(g.inRoom(r).length, lessThan(3));
+      // 4, 6 or 10 people, with a room each.
+      final size = [4, 6, 10][g.difficulty];
+      expect(g.people.length, size);
+      expect(g.roomIds.toSet().length, size);
+      for (var r = 0; r < size; r++) {
+        expect(g.inRoom(r).length, 1);
+        expect(g.spotsIn(r).length, greaterThan(4));
       }
     }
   });
@@ -67,9 +72,21 @@ void main() {
         if (p.liar) {
           expect(honest.where((h) => h.claimRoom == p.claimRoom).length, 1);
           expect(p.trueRoom == p.claimRoom, false);
+          // The friend they say they were with was somewhere else.
+          final friend = g.people.firstWhere((o) => o.who == p.with8.single);
+          expect(friend.liar, false);
+          expect(friend.claim8 == p.claim8, false);
+          expect(p.true8 == p.claim8, false);
           expect(v, p.tip.$2);
         } else {
           expect(p.trueRoom, p.claimRoom);
+          expect(p.true8, p.claim8);
+          expect(p.with8, isNotEmpty);
+          for (final f in p.with8) {
+            final friend = g.people.firstWhere((o) => o.who == f);
+            expect(friend.claim8, p.claim8);
+            expect(friend.with8, contains(p.who));
+          }
           expect(v == p.tip.$2, false);
         }
         expect(g.thief.traits[p.trueTip.$1] == p.trueTip.$2, false);
@@ -80,15 +97,16 @@ void main() {
 
   test('there is time to search and ask everything on the way round', () {
     for (final g in _cases(200)) {
-      for (var r = 0; r < 5; r++) {
+      for (var r = 0; r < g.roomCount; r++) {
         g.goTo(r);
         for (final s in g.spotsIn(r)) {
           // On Easy you can see which places are worth a look.
           if (g.difficulty > 0 || s.find != null) g.search(s);
         }
         for (final p in g.inRoom(r)) {
-          g.ask(p, Question.where);
-          g.ask(p, Question.about);
+          for (final q in Question.values) {
+            g.ask(p, q);
+          }
         }
       }
       for (final c in g.clues) {
@@ -106,16 +124,16 @@ void main() {
     final g = DetectiveCase.make(place: kPlaces[0], difficulty: 1, seed: 3);
     final honest = g.people.firstWhere((p) => !p.liar);
     final fibber = g.people.firstWhere((p) => p.liar && !p.thief);
-    g.ask(fibber, Question.where);
+    g.ask(fibber, Question.at9);
     final before = g.time;
-    expect(g.callLie(fibber, Question.where), true);
+    expect(g.callLie(fibber, Question.at9), true);
     expect(g.time, before);
-    expect(g.callLie(honest, Question.where), false);
+    expect(g.callLie(honest, Question.at9), false);
     expect(g.time, before + kWrongLieCost);
     expect(g.show(honest, SecretItem(fibber.who)), false);
     expect(g.show(fibber, SecretItem(fibber.who)), true);
     expect(fibber.crossedOff, true);
-    expect(fibber.lyingAbout(Question.where), false);
+    expect(fibber.lyingAbout(Question.at9), false);
     expect(g.show(g.thief, SecretItem(g.thief.who)), true);
     expect(g.thief.crossedOff, false);
     final other = DetectiveCase.make(place: kPlaces[0], seed: 3);
@@ -251,8 +269,12 @@ void main() {
     await t.tapAt(at);
     await wait(40);
     expect(st.talk, p);
-    await tap('ask_where');
+    // They tell you about themselves straight away.
+    expect(find.textContaining('-handed'), findsOneWidget);
+    await tap('ask_at8');
     expect(find.textContaining('At 8 o\'clock'), findsOneWidget);
+    await tap('ask_at9');
+    expect(find.textContaining('At 9 o\'clock'), findsOneWidget);
     await tap('ask_about');
     await tap('show');
     await tap('notebook_close');
@@ -373,13 +395,14 @@ void main() {
           difficulty: level,
           pastThieves: save.detectivePastThieves,
           pastSuspects: save.detectivePastSuspects,
+          lastGame: save.detectiveLastCast,
         );
         final who = [for (final p in g.people) p.who.id];
-        expect(who.toSet().length, 4 + level);
+        expect(who.toSet().length, kCaseSizes[level]);
         await save.saveDetectiveCast(g.thief.who.id, who);
-        // Nobody from the last game, and no thief from the last 12.
+        // Nobody from the last game, and no thief from the last few.
         if (n > 0) expect(last.intersection(who.toSet()), isEmpty);
-        expect(thieves.reversed.take(12).contains(g.thief.who.id), false);
+        expect(thieves.reversed.take(8).contains(g.thief.who.id), false);
         thieves.add(g.thief.who.id);
         last = who.toSet();
       }
@@ -455,10 +478,10 @@ void main() {
     }
 
     for (final s in st.game.spotsIn(0).where((s) => s.puzzle == null)) {
-      // From the middle, turn to look at it, then tap it.
-      st.walkTo(const Offset(0, 0.6));
-      await wait(30);
+      // Walk up to it (somebody may stand in the way), look, then tap it.
       final to = st.spotPoint(s);
+      st.walkTo(Offset(to.x * 0.9, to.y - 1.6));
+      await wait(60);
       st.yaw = atan2(to.y - st.me.dy, to.x - st.me.dx);
       await wait(2);
       await t.tapAt(st.scene().project(to)!);

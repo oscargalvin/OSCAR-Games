@@ -189,9 +189,9 @@ class _DetectiveScreenState extends State<DetectiveScreen>
             const SizedBox(height: 10),
             Text(
               const [
-                '4 suspects, lots of time, and good hiding places twinkle.',
-                '5 suspects and less time. No twinkles!',
-                '6 suspects, 2 trick clues, and fibbers do not sweat.',
+                '4 people in 4 rooms, and good hiding places twinkle.',
+                '6 people in 6 rooms. No twinkles!',
+                '10 people in 10 rooms, 2 trick clues, and fibbers do not sweat!',
               ][_difficulty],
               textAlign: TextAlign.center,
               style: const TextStyle(color: Color(0xDDFFFFFF), fontSize: 14),

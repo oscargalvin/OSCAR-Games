@@ -198,7 +198,7 @@ class _DetectiveNotebookState extends State<DetectiveNotebook> {
                     ),
                   ),
                   Text(
-                    'In the ${g.place.rooms[p.room]}'
+                    'In the ${g.roomName(p.room)}'
                     '${p.asked.isEmpty ? ' · not questioned yet' : ''}',
                     style: const TextStyle(fontSize: 13),
                   ),
@@ -306,7 +306,7 @@ class _DetectiveNotebookState extends State<DetectiveNotebook> {
       Proof p => (
         Icons.photo_camera_rounded,
         'Camera photo',
-        'It shows ${p.innocent.name} somewhere else at 8 o\'clock. Not the thief!',
+        'It shows ${p.innocent.name} somewhere else at 9 o\'clock. Not the thief!',
         const Color(0xFFC4EDCF),
       ),
     };
@@ -328,7 +328,7 @@ class _DetectiveNotebookState extends State<DetectiveNotebook> {
                 if (f is Clue && !f.tested) ...[
                   const SizedBox(height: 6),
                   CaseButton(
-                    'Lab test: is it real? ($kLabCost min)',
+                    'Lab test: is it real? (${g.labCost} min)',
                     key: Key('lab_${f.trait.name}'),
                     icon: Icons.science_rounded,
                     size: 13,
@@ -417,7 +417,7 @@ class _DetectiveNotebookState extends State<DetectiveNotebook> {
       const Padding(
         padding: EdgeInsets.only(bottom: 8),
         child: Text(
-          'If two people both say they were alone in the same room, one of them is fibbing!',
+          'Alone in the same room at 9? One of them is fibbing! With a friend at 8? Check that the friend agrees!',
           style: TextStyle(fontSize: 13),
         ),
       ),

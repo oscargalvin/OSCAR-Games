@@ -93,6 +93,9 @@ class SaveService {
   List<String> get detectivePastSuspects =>
       _prefs.getStringList('detective_past_suspects') ?? const [];
 
+  List<String> get detectiveLastCast =>
+      _prefs.getStringList('detective_last_cast') ?? const [];
+
   Future<void> saveDetectiveCast(String thief, List<String> suspects) async {
     List<String> newest(List<String> l) =>
         l.sublist(l.length > 30 ? l.length - 30 : 0);
@@ -102,6 +105,7 @@ class SaveService {
         if (!suspects.contains(s)) s,
       ...suspects,
     ]);
+    await _prefs.setStringList('detective_last_cast', suspects);
     await _prefs.setStringList('detective_past_thieves', thieves);
     await _prefs.setStringList('detective_past_suspects', seen);
   }

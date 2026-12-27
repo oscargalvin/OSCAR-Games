@@ -7,14 +7,13 @@ import 'dart:math';
 /// The save id. The "high score" is how many cases have been solved.
 const String kDetectiveId = 'secret_detective';
 
-/// The thief gets away at midnight. Times are minutes past 8 pm, which is
-/// when the treasure was taken.
+/// The thief gets away at midnight. Times are minutes past 8 pm. The
+/// treasure was still safe at 8, and it was taken at 9.
 const int kMidnight = 240;
 
-const int kMoveCost = 5;
-const int kSearchCost = 2;
-const int kAskCost = 4;
-const int kLabCost = 10;
+/// How many people there are, and how many rooms, for each level.
+const List<int> kCaseSizes = [4, 6, 10];
+
 const int kWrongLieCost = 10;
 const int kWrongPuzzleCost = 5;
 const int kWrongEvidenceCost = 5;
@@ -311,21 +310,30 @@ const List<CasePlace> kPlaces = [
     'Spooky Manor',
     'Moonlight Diamond',
     'DIAMOND DISAPPEARS!',
-    ['Library', 'Kitchen', 'Bedroom', 'Music Room', 'Greenhouse'],
+    [
+      'Library', 'Kitchen', 'Bedroom', 'Music Room', 'Greenhouse', //
+      'Bathroom', 'Dining Hall', 'Attic', 'Throne Room', 'Study',
+    ],
   ),
   CasePlace(
     'museum',
     'Wonder Museum',
     'Golden Cat Mask',
     'CAT MASK CAT-NAPPED!',
-    ['Dinosaur Hall', 'Egypt Room', 'Space Room', 'Gift Shop', 'Café'],
+    [
+      'Dinosaur Hall', 'Egypt Room', 'Space Room', 'Gift Shop', 'Café', //
+      'Ocean Room', 'Castle Room', 'Toy Room', 'Jungle Room', 'Science Lab',
+    ],
   ),
   CasePlace(
     'ship',
     'SS Wobble',
     'Pirate King\'s Crown',
     'CROWN GOES OVERBOARD?',
-    ['Bridge', 'Ballroom', 'Cabin', 'Engine Room', 'Sun Deck'],
+    [
+      'Bridge', 'Ballroom', 'Cabin', 'Engine Room', 'Sun Deck', //
+      'Galley', 'Games Room', 'Pool Deck', 'Cargo Hold', 'Captain\'s Den',
+    ],
   ),
 ];
 
@@ -368,7 +376,7 @@ class Spot {
   Spot(this.room, this.slot, {this.puzzle, this.find});
 }
 
-enum Question { where, about, saw }
+enum Question { at8, at9, about, saw }
 
 /// Somebody in this case, and what they say.
 class Person {
@@ -376,8 +384,12 @@ class Person {
   final Map<Trait, String> traits;
   final int room;
 
-  /// Where they say they were at 8 o'clock, and where they really were.
+  /// Where they say they were at 9 o'clock, and where they really were.
   final int claimRoom, trueRoom;
+
+  /// The same for 8 o'clock, and who they say was with them.
+  final int claim8, true8;
+  final List<Suspect> with8;
   final bool thief;
 
   /// Fibs about where they were and what they saw.
@@ -396,6 +408,9 @@ class Person {
     required this.room,
     required this.claimRoom,
     required this.trueRoom,
+    required this.claim8,
+    required this.true8,
+    required this.with8,
     required this.thief,
     required this.liar,
     required this.tip,
@@ -415,6 +430,9 @@ class DetectiveCase {
   final int difficulty;
   final List<Person> people;
   final List<Spot> spots;
+
+  /// Which of the place's rooms are in this case.
+  final List<int> roomIds;
   final List<Find> notebook = [];
   final int startTime;
   int time;
@@ -423,9 +441,23 @@ class DetectiveCase {
   Person? blamed;
   CaseResult result = CaseResult.playing;
 
-  DetectiveCase._(this.place, this.difficulty, this.people, this.spots)
-    : startTime = const [25, 45, 60][difficulty],
-      time = const [25, 45, 60][difficulty];
+  DetectiveCase._(
+    this.place,
+    this.difficulty,
+    this.people,
+    this.spots,
+    this.roomIds,
+  ) : startTime = const [70, 75, 80][difficulty],
+      time = const [70, 75, 80][difficulty];
+
+  // Big cases have a lot more to do, so each thing takes less time.
+  int get moveCost => const [5, 3, 2][difficulty];
+  int get searchCost => const [2, 1, 1][difficulty];
+  int get askCost => const [2, 2, 1][difficulty];
+  int get labCost => const [10, 8, 5][difficulty];
+
+  int get roomCount => roomIds.length;
+  String roomName(int r) => place.rooms[roomIds[r]];
 
   Person get thief => people.firstWhere((p) => p.thief);
   int get minutesLeft => max(0, kMidnight - time);
@@ -455,14 +487,14 @@ class DetectiveCase {
   void goTo(int r) {
     if (r == room) return;
     room = r;
-    spend(kMoveCost);
+    spend(moveCost);
   }
 
   /// Looks in a spot and writes down anything found there.
   Find? search(Spot s) {
     if (s.searched) return null;
     s.searched = true;
-    if (s.puzzle == null) spend(kSearchCost);
+    if (s.puzzle == null) spend(searchCost);
     final f = s.find;
     if (f != null) {
       notebook.add(f);
@@ -475,7 +507,7 @@ class DetectiveCase {
   bool test(Clue c) {
     if (!c.tested) {
       c.tested = true;
-      spend(kLabCost);
+      spend(labCost);
     }
     return !c.trick;
   }
@@ -483,23 +515,41 @@ class DetectiveCase {
   Person _person(Suspect s) => people.firstWhere((p) => p.who == s);
 
   String ask(Person p, Question q) {
-    if (p.asked.add(q)) spend(kAskCost);
+    // People always tell you about themselves, and it takes no time.
+    if (p.asked.add(q) && q != Question.about) spend(askCost);
     return answer(p, q);
   }
 
+  /// Meeting somebody: they say hello and tell you about themselves.
+  String meet(Person p) => '${p.who.hello} ${ask(p, Question.about)}';
+
+  static String _names(List<Suspect> l) => [
+    if (l.length > 1) l.take(l.length - 1).map((s) => s.name).join(', '),
+    l.last.name,
+  ].join(' and ');
+
   String answer(Person p, Question q) {
-    final rooms = place.rooms;
     switch (q) {
-      case Question.where:
+      case Question.at8:
         if (p.confessed) {
           return p.thief
-              ? 'Where was I at 8 o\'clock? Er... um... that is none of your business!'
-              : 'At 8 o\'clock I was in the ${rooms[p.trueRoom]}. Everybody heard me. It is true!';
+              ? 'At 8 o\'clock? Um... I was just looking at the ${place.treasure}. ONLY looking!'
+              : 'At 8 o\'clock I was in the ${roomName(p.true8)}, getting ready to do my secret.';
         }
         if (p.caught.contains(q)) {
-          return 'OK, OK! I was NOT in the ${rooms[p.claimRoom]}. But I am not telling you why. It is a SECRET!';
+          return 'OK, OK! I was NOT with ${_names(p.with8)}. But I am not telling you why!';
         }
-        return 'At 8 o\'clock I was in the ${rooms[p.claimRoom]}. I was all on my own in there.';
+        return 'At 8 o\'clock I was in the ${roomName(p.claim8)} with ${_names(p.with8)}.';
+      case Question.at9:
+        if (p.confessed) {
+          return p.thief
+              ? 'Where was I at 9 o\'clock? Er... um... that is none of your business!'
+              : 'At 9 o\'clock I was in the ${roomName(p.trueRoom)}. Everybody heard me. It is true!';
+        }
+        if (p.caught.contains(q)) {
+          return 'OK, OK! I was NOT in the ${roomName(p.claimRoom)}. But I am not telling you why. It is a SECRET!';
+        }
+        return 'At 9 o\'clock I was in the ${roomName(p.claimRoom)}. I was all on my own in there.';
       case Question.about:
         return 'I am ${p.traits[Trait.hand]}-handed, I love ${p.traits[Trait.snack]}, '
             'and my shoes have ${p.traits[Trait.shoes]} on the bottom.';
@@ -537,8 +587,8 @@ class DetectiveCase {
   }
 
   String confession(Person p) => p.thief
-      ? 'Oh no! ${p.who.secret} But... I am NOT saying where I was at 8 o\'clock.'
-      : 'Oh no! ${p.who.secret} That is what I was doing in the ${place.rooms[p.trueRoom]} at 8 o\'clock. I did not steal anything!';
+      ? 'Oh no! ${p.who.secret} But... I am NOT saying where I was at 9 o\'clock.'
+      : 'Oh no! ${p.who.secret} That is what I was doing in the ${roomName(p.trueRoom)} at 9 o\'clock. I did not steal anything!';
 
   /// You can only do this once in a case.
   bool accuse(Person p) {
@@ -564,23 +614,34 @@ class DetectiveCase {
   static const int memory = 12;
 
   /// Picks the thief (first) and the other suspects. People from your last
-  /// few games stay at home, so it's somebody different every time. The past
-  /// lists have the newest names last.
+  /// game stay at home if they can, so it's somebody different every time.
+  /// The past lists have the newest names last.
   static List<Suspect> pickCast(
     Random rnd,
-    int count,
-    List<String> pastThieves,
-    List<String> pastSuspects,
-  ) {
-    List<String> last(List<String> l, int n) => l.sublist(max(0, l.length - n));
+    int count, {
+    List<String> pastThieves = const [],
+    List<String> pastSuspects = const [],
+    List<String> lastGame = const [],
+  }) {
     final everybody = [...kSuspects]..shuffle(rnd);
-    final oldThieves = last(pastThieves, memory);
-    final lastGame = last(pastSuspects, 4 + 2);
-    final thief = everybody.firstWhere(
-      (s) => !oldThieves.contains(s.id) && !lastGame.contains(s.id),
-    );
+    // How long ago each person was the thief: bigger is longer.
+    int since(Suspect s) {
+      final i = pastThieves.lastIndexOf(s.id);
+      return i < 0 ? memory : min(memory, pastThieves.length - 1 - i);
+    }
+
+    final rested = [
+      for (final s in everybody)
+        if (!lastGame.contains(s.id)) s,
+    ];
+    final longest = rested.map(since).reduce(max);
+    final due = rested.where((s) => since(s) == longest);
     // Strangers first, then whoever you saw longest ago.
-    final seen = last(pastSuspects, memory);
+    final seen = pastSuspects.sublist(max(0, pastSuspects.length - memory));
+    final thief = due.firstWhere(
+      (s) => !seen.contains(s.id),
+      orElse: () => due.first,
+    );
     final rest = [
       for (final s in everybody)
         if (s != thief && !seen.contains(s.id)) s,
@@ -598,14 +659,29 @@ class DetectiveCase {
     int? seed,
     List<String> pastThieves = const [],
     List<String> pastSuspects = const [],
+    List<String> lastGame = const [],
   }) {
     final rnd = Random(seed);
-    final count = 4 + difficulty;
+    final count = kCaseSizes[difficulty];
+    final roomCount = count;
     T pick<T>(List<T> l) => l[rnd.nextInt(l.length)];
 
     late List<Map<Trait, String>> traits;
     late List<Clue> real;
-    final cast = pickCast(rnd, count, pastThieves, pastSuspects);
+    final cast = pickCast(
+      rnd,
+      count,
+      pastThieves: pastThieves,
+      pastSuspects: pastSuspects,
+      lastGame: lastGame,
+    );
+    // A different mix of rooms each time (hard uses them all).
+    final roomIds = ([for (var i = 0; i < place.rooms.length; i++) i]
+          ..shuffle(rnd))
+        .take(roomCount)
+        .toList();
+    List<int> mixed() =>
+        [for (var r = 0; r < roomCount; r++) r]..shuffle(rnd);
     while (true) {
       traits = [
         for (final s in cast)
@@ -652,21 +728,49 @@ class DetectiveCase {
       );
     }
 
-    // Person 0 is the thief. The next one or two fib to hide a secret, and
+    // Person 0 is the thief. The next few fib to hide a secret, and
     // each fibber says they were alone in a room where somebody honest was.
-    final fibbers = difficulty == 2 ? 2 : 1;
-    final rooms5 = [0, 1, 2, 3, 4]..shuffle(rnd);
+    final fibbers = const [1, 2, 3][difficulty];
+    final at9 = mixed();
     final claims = List.filled(count, 0);
     final truths = List.filled(count, 0);
     final honest = [for (var i = 1 + fibbers; i < count; i++) i];
     for (final (n, i) in honest.indexed) {
-      claims[i] = truths[i] = rooms5[n];
+      claims[i] = truths[i] = at9[n];
     }
     for (var i = 0; i <= fibbers; i++) {
       claims[i] = claims[honest[i]];
       // Really they were somewhere nobody honest was.
-      truths[i] = rooms5[honest.length + i % (5 - honest.length)];
+      truths[i] = at9[honest.length + i % (roomCount - honest.length)];
     }
+    // At 8 the honest people were in twos (or a three), and say so. Each
+    // fibber says they were with somebody who was really somewhere else.
+    final at8 = mixed();
+    final claims8 = List.filled(count, 0);
+    final truths8 = List.filled(count, 0);
+    final with8 = List.generate(count, (_) => <Suspect>[]);
+    final groups = honest.length ~/ 2;
+    for (final (n, i) in honest.indexed) {
+      final group = min(n ~/ 2, groups - 1);
+      claims8[i] = truths8[i] = at8[group];
+      with8[i] = [
+        for (final (m, j) in honest.indexed)
+          if (j != i && min(m ~/ 2, groups - 1) == group) cast[j],
+      ];
+    }
+    for (var i = 0; i <= fibbers; i++) {
+      final friend = pick(honest);
+      with8[i] = [cast[friend]];
+      claims8[i] = pick([
+        for (var r = 0; r < roomCount; r++)
+          if (r != truths8[friend]) r,
+      ]);
+      truths8[i] = pick([
+        for (final r in at8.skip(groups))
+          if (r != claims8[i]) r,
+      ]);
+    }
+
     (Trait, String) tip({required bool honest}) {
       final t = pick(Trait.values);
       final v = traits[0][t]!;
@@ -675,15 +779,18 @@ class DetectiveCase {
           : (t, v);
     }
 
-    final stand = [0, 1, 2, 3, 4]..shuffle(rnd);
+    final stand = mixed();
     final people = [
       for (var i = 0; i < count; i++)
         Person(
           who: cast[i],
           traits: traits[i],
-          room: stand[i % 5],
+          room: stand[i],
           claimRoom: claims[i],
           trueRoom: truths[i],
+          claim8: claims8[i],
+          true8: truths8[i],
+          with8: with8[i],
           thief: i == 0,
           liar: i <= fibbers,
           tip: tip(honest: i > fibbers),
@@ -693,7 +800,7 @@ class DetectiveCase {
 
     // Hide everything. Locked boxes never hold tricks.
     final spots = <Spot>[
-      for (var r = 0; r < 5; r++)
+      for (var r = 0; r < roomCount; r++)
         for (var s = 0; s < 5; s++) Spot(r, s),
     ];
     real.shuffle(rnd);
@@ -709,20 +816,20 @@ class DetectiveCase {
       for (final s in cast) SecretItem(s),
     ];
     // Spread things round the rooms, no more than two or three in each.
-    final order = [0, 1, 2, 3, 4]..shuffle(rnd);
+    final order = mixed();
     for (final (i, f) in loose.indexed) {
       final free = [
         for (final s in spots)
-          if (s.room == order[i % 5] && s.find == null) s,
+          if (s.room == order[i % roomCount] && s.find == null) s,
       ];
       pick(free).find = f;
     }
     final puzzles = [...PuzzleKind.values]..shuffle(rnd);
-    final boxRooms = [0, 1, 2, 3, 4]..shuffle(rnd);
+    final boxRooms = mixed();
     for (final (i, f) in locked.indexed) {
       spots.add(Spot(boxRooms[i], -1, puzzle: puzzles[i], find: f));
     }
-    return DetectiveCase._(place, difficulty, people, spots);
+    return DetectiveCase._(place, difficulty, people, spots, roomIds);
   }
 }
 

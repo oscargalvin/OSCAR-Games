@@ -117,6 +117,7 @@ class DetectiveGameState extends State<DetectiveGameScreen>
       seed: seed,
       pastThieves: fresh ? save.detectivePastThieves : const [],
       pastSuspects: fresh ? save.detectivePastSuspects : const [],
+      lastGame: fresh ? save.detectiveLastCast : const [],
     );
     if (fresh) {
       save.saveDetectiveCast(game.thief.who.id, [
@@ -264,7 +265,7 @@ class DetectiveGameState extends State<DetectiveGameScreen>
       could(
         (Offset(3.8 * side, 3.2) - me).distance,
         0.9,
-        'Go to the ${game.place.rooms[(game.room + side) % 5]}',
+        'Go to the ${game.roomName((game.room + side) % game.roomCount)}',
         Icons.meeting_room_rounded,
         () => _nextRoom(side),
       );
@@ -327,7 +328,8 @@ class DetectiveGameState extends State<DetectiveGameScreen>
     return r;
   }
 
-  RoomLook get _room => kRoomLooks[game.place.id]![game.room];
+  RoomLook _lookOf(int r) => kRoomLooks[game.place.id]![game.roomIds[r]];
+  RoomLook get _room => _lookOf(game.room);
 
   /// Where [s] is on the floor, and how big it is.
   (Offset, double, double) _place(Spot s) {
@@ -430,7 +432,7 @@ class DetectiveGameState extends State<DetectiveGameScreen>
       ),
       Proof p => _Note(
         'PROOF! A camera photo',
-        'It shows ${p.innocent.name} somewhere else at 8 o\'clock. You cross them off!',
+        'It shows ${p.innocent.name} somewhere else at 9 o\'clock. You cross them off!',
         Icons.photo_camera_rounded,
         const Color(0xFFC4EDCF),
       ),
@@ -448,7 +450,7 @@ class DetectiveGameState extends State<DetectiveGameScreen>
         _asked = null;
         _chat = null;
         _gossip = false;
-        _say(p.who.hello);
+        _say(game.meet(p));
         _panel = _Panel.talk;
       });
     });
@@ -490,7 +492,7 @@ class DetectiveGameState extends State<DetectiveGameScreen>
     _say(then);
   });
 
-  void _nextRoom(int by) => _enter((game.room + by) % 5, from: by);
+  void _nextRoom(int by) => _enter((game.room + by) % game.roomCount, from: by);
 
   void _enter(int r, {int from = 0}) {
     SoundService.instance.play(GameSound.cardFlip);
@@ -627,7 +629,7 @@ class DetectiveGameState extends State<DetectiveGameScreen>
           thief: lookOf(thief.who),
           thiefScarf: kTraitColours[thief.traits[Trait.scarf]],
           place: game.place.id,
-          room: kRoomLooks[game.place.id]![blamed.room],
+          room: _lookOf(blamed.room),
           right: blamed.thief,
           onDone: () => WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) setState(() => _panel = _Panel.end);
@@ -801,7 +803,7 @@ class DetectiveGameState extends State<DetectiveGameScreen>
       border: Border.all(color: kInkBlue, width: 2),
     ),
     child: Text(
-      game.place.rooms[game.room],
+      game.roomName(game.room),
       key: const Key('room_name'),
       style: const TextStyle(
         color: kInkBlue,
@@ -1038,12 +1040,16 @@ class DetectiveGameState extends State<DetectiveGameScreen>
                   ]
                 : [
                     pair(
-                      q(Question.where, 'Where were you at 8?'),
-                      q(Question.about, 'Tell me about you'),
+                      q(Question.at8, 'Where were you at 8?'),
+                      q(Question.at9, 'Where were you at 9?'),
                     ),
                     const SizedBox(height: 8),
                     pair(
+                      q(Question.about, 'Tell me about you'),
                       q(Question.saw, 'See anything?'),
+                    ),
+                    const SizedBox(height: 8),
+                    pair(
                       CaseButton(
                         'Know the others?',
                         key: const Key('gossip'),
@@ -1055,9 +1061,6 @@ class DetectiveGameState extends State<DetectiveGameScreen>
                           _say('Who do you want to know about?');
                         }),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    pair(
                       CaseButton(
                         'Have a chat',
                         key: const Key('chat'),
@@ -1065,6 +1068,9 @@ class DetectiveGameState extends State<DetectiveGameScreen>
                         icon: Icons.chat_rounded,
                         onTap: _startChat,
                       ),
+                    ),
+                    const SizedBox(height: 8),
+                    pair(
                       CaseButton(
                         'Show a secret',
                         key: const Key('show'),
@@ -1072,17 +1078,16 @@ class DetectiveGameState extends State<DetectiveGameScreen>
                         icon: Icons.visibility_rounded,
                         onTap: () => _open(_Panel.notebook, NotebookUse.show),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    CaseButton(
-                      'Goodbye',
-                      key: const Key('bye'),
-                      size: 14,
-                      color: kPaperDark,
-                      onTap: () => setState(() {
-                        hush();
-                        _panel = _Panel.none;
-                      }),
+                      CaseButton(
+                        'Goodbye',
+                        key: const Key('bye'),
+                        size: 14,
+                        color: kPaperDark,
+                        onTap: () => setState(() {
+                          hush();
+                          _panel = _Panel.none;
+                        }),
+                      ),
                     ),
                   ]),
             const SizedBox(height: 4),
@@ -1141,7 +1146,7 @@ class DetectiveGameState extends State<DetectiveGameScreen>
         ),
         const SizedBox(height: 10),
         Text(
-          'The ${game.place.treasure} was stolen from ${game.place.name} at 8 o\'clock tonight! '
+          'The ${game.place.treasure} was safe in ${game.place.name} at 8 o\'clock. By 9 o\'clock it was GONE! '
           'One of ${game.people.length} people took it, and they will escape at MIDNIGHT.',
           textAlign: TextAlign.center,
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
@@ -1177,9 +1182,9 @@ class DetectiveGameState extends State<DetectiveGameScreen>
             ),
           ],
         ),
-        const Text('Going to another room takes $kMoveCost minutes.'),
+        Text('Going to another room takes ${game.moveCost} minutes.'),
         const SizedBox(height: 10),
-        for (var r = 0; r < 5; r++)
+        for (var r = 0; r < game.roomCount; r++)
           GestureDetector(
             key: Key('goto_$r'),
             onTap: r == game.room
@@ -1190,7 +1195,7 @@ class DetectiveGameState extends State<DetectiveGameScreen>
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                 color: Color.lerp(
-                  kRoomLooks[game.place.id]![r].wall,
+                  _lookOf(r).wall,
                   Colors.white,
                   0.55,
                 ),
@@ -1207,7 +1212,7 @@ class DetectiveGameState extends State<DetectiveGameScreen>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          game.place.rooms[r] +
+                          game.roomName(r) +
                               (r == game.room ? ' (you are here)' : ''),
                           style: const TextStyle(fontWeight: FontWeight.w900),
                         ),

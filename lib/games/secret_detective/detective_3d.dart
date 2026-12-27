@@ -779,7 +779,14 @@ enum Prop {
   pipes('pipes', 0.7, 2.2),
   sunbed('sunbed', 0.75, 0.8),
   parasol('parasol', 0.75, 2.2),
-  hammock('hammock', 0.95, 1.4);
+  hammock('hammock', 0.95, 1.4),
+  bath('bath', 1.0, 1.0),
+  throne('throne', 0.6, 2.2),
+  cannon('cannon', 0.8, 1.1),
+  fireplace('fireplace', 0.9, 1.8),
+  fishTank('fish tank', 0.85, 1.6),
+  vending('snack machine', 0.6, 2.2),
+  armour('suit of armour', 0.45, 2.2);
 
   /// How far it reaches either side of its middle, and how tall it is.
   final String title;
@@ -819,6 +826,21 @@ const Map<String, List<RoomLook>> kRoomLooks = {
     RoomLook(Color(0xFF8FD3C1), Color(0xFFB0A48F), Color(0xFFA39680), [
       Prop.bigPlant, Prop.flowers, Prop.cactus, Prop.barrel, Prop.plant, //
     ]),
+    RoomLook(Color(0xFF6EC1D6), Color(0xFFF5F5F5), Color(0xFFB3DDE8), [
+      Prop.mirror, Prop.bath, Prop.sink, Prop.bin, Prop.plant, //
+    ]),
+    RoomLook(Color(0xFF8C3B2E), Color(0xFF8A5A3A), Color(0xFF7A4E31), [
+      Prop.armour, Prop.fireplace, Prop.clock, Prop.table, Prop.cake, //
+    ]),
+    RoomLook(Color(0xFF8D7B68), Color(0xFF9C7A54), Color(0xFF8E6E4A), [
+      Prop.wardrobe, Prop.crate, Prop.bookcase, Prop.chest, Prop.drum, //
+    ]),
+    RoomLook(Color(0xFF5B3E96), Color(0xFFC9B8E8), Color(0xFF8E74C2), [
+      Prop.armour, Prop.throne, Prop.mirror, Prop.plant, Prop.chest, //
+    ]),
+    RoomLook(Color(0xFF3E5C76), Color(0xFF8A5A3A), Color(0xFF7A4E31), [
+      Prop.bookcase, Prop.fireplace, Prop.desk, Prop.telescope, Prop.armchair, //
+    ]),
   ],
   'museum': [
     RoomLook(Color(0xFF6C8EAD), Color(0xFFD7CCC8), Color(0xFFBCAAA4), [
@@ -835,6 +857,21 @@ const Map<String, List<RoomLook>> kRoomLooks = {
     ]),
     RoomLook(Color(0xFF55B6A5), Color(0xFFFAFAFA), Color(0xFFD84F4F), [
       Prop.fridge, Prop.cake, Prop.sink, Prop.table, Prop.bin, //
+    ]),
+    RoomLook(Color(0xFF1C6E8C), Color(0xFFA7D8E8), Color(0xFF8CC7DA), [
+      Prop.fishTank, Prop.lifeboat, Prop.barrel, Prop.chest, Prop.egg, //
+    ]),
+    RoomLook(Color(0xFF7C7F86), Color(0xFFA9A9A9), Color(0xFF98989A), [
+      Prop.armour, Prop.throne, Prop.cannon, Prop.barrel, Prop.chest, //
+    ]),
+    RoomLook(Color(0xFFF4A259), Color(0xFFFFF3E0), Color(0xFF8CD3FF), [
+      Prop.teddies, Prop.rocket, Prop.alien, Prop.drum, Prop.crate, //
+    ]),
+    RoomLook(Color(0xFF4C8C4A), Color(0xFF8D6E4B), Color(0xFF7D6040), [
+      Prop.bigPlant, Prop.fishTank, Prop.cactus, Prop.plant, Prop.egg, //
+    ]),
+    RoomLook(Color(0xFFC5D3DC), Color(0xFFECEFF1), Color(0xFFB0C4CE), [
+      Prop.radar, Prop.engine, Prop.pipes, Prop.telescope, Prop.bin, //
     ]),
   ],
   'ship': [
@@ -857,6 +894,21 @@ const Map<String, List<RoomLook>> kRoomLooks = {
       [Prop.parasol, Prop.lifeboat, Prop.hammock, Prop.sunbed, Prop.barrel],
       outside: true,
     ),
+    RoomLook(Color(0xFFE8A44C), Color(0xFFF5F5F5), Color(0xFF90A4AE), [
+      Prop.fridge, Prop.oven, Prop.sink, Prop.barrel, Prop.bin, //
+    ]),
+    RoomLook(Color(0xFF4B4E9B), Color(0xFF37386E), Color(0xFF44468A), [
+      Prop.vending, Prop.teddies, Prop.speaker, Prop.table, Prop.drum, //
+    ]),
+    RoomLook(Color(0xFF34407F), Color(0xFF7FD6E8), Color(0xFF69C6DA), [
+      Prop.parasol, Prop.bath, Prop.hammock, Prop.sunbed, Prop.plant, //
+    ], outside: true),
+    RoomLook(Color(0xFF6B5B4B), Color(0xFF7A6A58), Color(0xFF6E5F4F), [
+      Prop.crate, Prop.cannon, Prop.pipes, Prop.barrel, Prop.chest, //
+    ]),
+    RoomLook(Color(0xFF7A2E3A), Color(0xFF9C6B47), Color(0xFF8C5E3D), [
+      Prop.bookcase, Prop.throne, Prop.fishTank, Prop.globe, Prop.chest, //
+    ]),
   ],
 };
 
@@ -1285,6 +1337,101 @@ void addProp(Scene3D s, Prop p, double x, double y, double time) {
             V3(x + cos(a2) * 0.75, y + sin(a2) * 0.6, 1.72),
           ], i.isEven ? books[0] : Colors.white);
         }
+      case Prop.bath:
+        for (final d in [-0.75, 0.75]) {
+          b(d, -0.2, 0.08, 0.06, 0.06, 0.08, _brass);
+          b(d, 0.2, 0.08, 0.06, 0.06, 0.08, _brass);
+        }
+        b(0, 0, 0.42, 0.95, 0.36, 0.28, Colors.white, const Color(0xFF80DEEA));
+        for (final (i, dx) in [-0.6, -0.3, 0.0, 0.25].indexed) {
+          ball(dx, i.isEven ? 0.1 : -0.12, 0.74 + sin(time * 2 + i) * 0.02, 0.15, Colors.white);
+        }
+        // A rubber duck.
+        ball(0.5, -0.05, 0.78, 0.11, _brass);
+        ball(0.56, -0.05, 0.92, 0.075, _brass);
+        b(0.65, -0.05, 0.91, 0.04, 0.03, 0.015, const Color(0xFFFF7043));
+        t(0.88, 0, 0.7, 1.0, 0.04, 0.04, steel);
+        b(0.8, 0, 1.0, 0.11, 0.035, 0.035, steel);
+      case Prop.throne:
+        b(0, 0, 0.08, 0.6, 0.42, 0.08, const Color(0xFF8E1B3A));
+        b(0, 0, 0.42, 0.42, 0.34, 0.26, _brass, const Color(0xFFC62828));
+        b(0, 0.27, 1.2, 0.42, 0.08, 0.75, _brass);
+        face(0, -0.185, 1.25, 0.32, 0.55, const Color(0xFFC62828));
+        for (final d in [-0.4, 0.4]) {
+          b(d, -0.02, 0.78, 0.07, 0.3, 0.06, _brass);
+          ball(d, 0.27, 2.02, 0.09, const Color(0xFFE53935));
+        }
+        ball(0, 0.27, 2.08, 0.12, const Color(0xFF26C6DA));
+      case Prop.cannon:
+        s.box(V3(x, y, 0.62), const V3(0.94, 0, 0.34), _y, const V3(-0.34, 0, 0.94), 0.7, 0.19, 0.19, const Color(0xFF37474F));
+        s.box(V3(x + 0.62, y, 0.85), const V3(0.94, 0, 0.34), _y, const V3(-0.34, 0, 0.94), 0.07, 0.24, 0.24, kDark);
+        b(-0.15, 0, 0.32, 0.5, 0.2, 0.1, _wood);
+        for (final d in [-0.42, 0.2]) {
+          for (var i = 0; i < 8; i++) {
+            final a = i * pi / 4, a2 = a + pi / 4;
+            V3 p(double a, double r) => V3(x + d + cos(a) * r, y - 0.3, 0.26 + sin(a) * r);
+            s.poly([p(a, 0), p(a, 0.26), p(a2, 0.26)], i.isEven ? _wood : _woodDark);
+          }
+        }
+        for (final (dx, z) in [(-0.75, 0.1), (-0.95, 0.1), (-0.85, 0.27)]) {
+          ball(dx + 0.15, -0.25, z, 0.1, kDark);
+        }
+      case Prop.fireplace:
+        b(0, 0, 0.75, 0.85, 0.28, 0.75, const Color(0xFFA1563F));
+        for (var row = 0; row < 5; row++) {
+          for (var i = 0; i < 4; i++) {
+            face(-0.62 + i * 0.4 + (row % 2) * 0.1, 0.281, 0.16 + row * 0.29, 0.13, 0.05, const Color(0xFFBF6D52));
+          }
+        }
+        face(0, 0.284, 0.48, 0.48, 0.46, kDark);
+        for (var i = 0; i < 5; i++) {
+          final h = 0.2 + sin(time * 7 + i * 2).abs() * 0.16;
+          face(-0.28 + i * 0.14, 0.288, 0.1 + h, 0.085, h, i.isEven ? const Color(0xFFFF7043) : const Color(0xFFFFB300));
+        }
+        face(0, 0.292, 0.09, 0.4, 0.05, _woodDark);
+        b(0, 0, 1.55, 0.95, 0.34, 0.06, _woodDark);
+        t(-0.55, 0, 1.61, 1.82, 0.07, 0.07, Colors.white);
+        t(0.55, 0, 1.61, 1.82, 0.07, 0.07, Colors.white);
+      case Prop.fishTank:
+        b(0, 0, 0.3, 0.8, 0.32, 0.3, _woodDark);
+        b(0, 0, 1.05, 0.8, 0.32, 0.45, const Color(0xFF4FC3F7));
+        face(0, 0.322, 0.67, 0.78, 0.07, const Color(0xFFFFE0A3));
+        for (final dx in [-0.6, 0.35, 0.62]) {
+          face(dx + sin(time * 2 + dx) * 0.02, 0.324, 0.9, 0.035, 0.2, leaf);
+        }
+        for (var i = 0; i < 3; i++) {
+          final fx = sin(time * (0.5 + i * 0.2) + i * 2) * 0.5;
+          final way = cos(time * (0.5 + i * 0.2) + i * 2).sign;
+          final z = 0.92 + i * 0.18;
+          final c = const [Color(0xFFFF7043), Color(0xFFFFEB3B), Color(0xFFAB47BC)][i];
+          face(fx, 0.328, z, 0.1, 0.055, c);
+          face(fx - way * 0.12, 0.328, z, 0.035, 0.075, c);
+          face(fx + way * 0.05, 0.332, z + 0.015, 0.014, 0.016, kDark);
+        }
+        b(0, 0, 1.53, 0.83, 0.35, 0.05, kDark);
+      case Prop.vending:
+        b(0, 0, 1.08, 0.6, 0.36, 1.08, const Color(0xFFD32F2F));
+        face(-0.12, 0.362, 1.25, 0.4, 0.75, const Color(0xFF1C2333));
+        for (var row = 0; row < 4; row++) {
+          for (var i = 0; i < 3; i++) {
+            face(-0.38 + i * 0.26, 0.366, 0.7 + row * 0.36, 0.08, 0.11, books[(row * 3 + i) % 6]);
+          }
+        }
+        face(0.44, 0.366, 1.5, 0.1, 0.16, (time * 2).floor().isEven ? const Color(0xFF69F0AE) : const Color(0xFF2E9E5B));
+        face(-0.12, 0.366, 0.27, 0.4, 0.1, kDark);
+      case Prop.armour:
+        b(0, 0, 0.06, 0.42, 0.32, 0.06, _woodDark);
+        for (final d in [-0.13, 0.13]) {
+          t(d, 0, 0.12, 0.85, 0.11, 0.1, steel);
+          t(d * 2.5, 0, 0.85, 1.45, 0.08, 0.1, steel);
+        }
+        t(0, 0, 0.8, 1.5, 0.2, 0.28, const Color(0xFFCFD8DC));
+        face(0, 0.3, 1.2, 0.035, 0.2, const Color(0xFF1E63B5));
+        face(0, 0.302, 1.25, 0.12, 0.035, const Color(0xFF1E63B5));
+        t(0, 0, 1.5, 1.85, 0.18, 0.19, steel);
+        t(0, 0, 1.85, 2.0, 0.19, 0.05, steel);
+        face(0, 0.2, 1.72, 0.13, 0.03, kDark);
+        b(0, 0, 2.08, 0.03, 0.12, 0.09, books[0]);
       case Prop.hammock:
         for (final d in [-0.9, 0.9]) {
           b(d, 0, 0.7, 0.05, 0.05, 0.7, _wood);
