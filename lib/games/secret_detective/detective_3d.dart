@@ -111,7 +111,7 @@ void _box(
 
 enum Hat {
   none, tiara, chef, captain, top, racing, detective, goggles, bow, //
-  deerstalker, bowler, flatCap, police,
+  deerstalker, bowler, flatCap, police, helmet, starry, straw,
 }
 
 enum HairStyle { short, bun, long, wild, bald, curly, spiky, ponytail }
@@ -253,6 +253,102 @@ const Map<String, Look> _looks = {
     hat: Hat.goggles,
     dress: true,
     size: 0.86,
+  ),
+  'pete': Look(
+    skin: Color(0xFFFFDCC4),
+    hair: Color(0xFFE53935),
+    coat: Color(0xFFD32F2F),
+    trim: Color(0xFFFFEB3B),
+    legs: Color(0xFF283593),
+    hat: Hat.flatCap,
+    tash: true,
+  ),
+  'bling': Look(
+    skin: Color(0xFFFFE0CC),
+    hair: Color(0xFFFFD54F),
+    coat: Color(0xFF00897B),
+    trim: Color(0xFFFFC93C),
+    style: HairStyle.long,
+    hat: Hat.tiara,
+    dress: true,
+    monocle: true,
+  ),
+  'clank': Look(
+    skin: Color(0xFFF1C27D),
+    hair: Color(0xFFFFD54F),
+    coat: Color(0xFFB0BEC5),
+    trim: Color(0xFF1E63B5),
+    legs: Color(0xFF90A4AE),
+    hat: Hat.helmet,
+    tash: true,
+    size: 1.06,
+  ),
+  'mystic': Look(
+    skin: Color(0xFFF3CDA8),
+    hair: Color(0xFF2B2B3A),
+    coat: Color(0xFF6A1B9A),
+    trim: Color(0xFFFF8F00),
+    style: HairStyle.long,
+    hat: Hat.starry,
+    dress: true,
+  ),
+  'turnip': Look(
+    skin: Color(0xFFFFC9A0),
+    hair: Color(0xFFE53935),
+    coat: Color(0xFF3F6FB5),
+    trim: Color(0xFFFFE082),
+    legs: Color(0xFF3F6FB5),
+    sleeves: Color(0xFFC0392B),
+    hat: Hat.straw,
+    beard: true,
+    size: 1.03,
+  ),
+  'bella': Look(
+    skin: Color(0xFFC68642),
+    hair: Color(0xFFFFD54F),
+    coat: Color(0xFFF8BBD0),
+    trim: Color(0xFFFFFFFF),
+    legs: Color(0xFFFFFFFF),
+    style: HairStyle.bun,
+    dress: true,
+    size: 0.94,
+  ),
+  'major': Look(
+    skin: Color(0xFFFFCDB0),
+    hair: Color(0xFFECEFF1),
+    coat: Color(0xFF9E1B32),
+    trim: Color(0xFFFFC93C),
+    legs: Color(0xFF22262E),
+    tash: true,
+    monocle: true,
+    size: 0.95,
+  ),
+  'rocky': Look(
+    skin: Color(0xFFE0AC69),
+    hair: Color(0xFF2B2B3A),
+    coat: Color(0xFF212121),
+    trim: Color(0xFF76FF03),
+    legs: Color(0xFF7B1FA2),
+    style: HairStyle.spiky,
+    size: 1.03,
+  ),
+  'judge': Look(
+    skin: Color(0xFF8D5524),
+    hair: Color(0xFFECEFF1),
+    coat: Color(0xFF1C1C24),
+    trim: Color(0xFFFFFFFF),
+    style: HairStyle.curly,
+    glasses: true,
+    dress: true,
+  ),
+  'coach': Look(
+    skin: Color(0xFFE8B48A),
+    hair: Color(0xFFE53935),
+    coat: Color(0xFF7CB342),
+    trim: Color(0xFFFFFFFF),
+    legs: Color(0xFF33691E),
+    style: HairStyle.ponytail,
+    hat: Hat.racing,
   ),
 };
 
@@ -546,6 +642,22 @@ void _addHead(
       hat(0.11, 0.18, 0.25, 0.27, k.coat);
       hat(0.18, 0.25, 0.27, 0.13, Color.lerp(k.coat, Colors.white, 0.12)!);
       b(at(0.25, 0, up + 0.11), 0.09, 0.16, 0.014, Color.lerp(k.coat, kDark, 0.4)!);
+    case Hat.helmet:
+      const steel = Color(0xFFB0BEC5);
+      hat(0.09, 0.2, 0.26, 0.26, const Color(0xFF90A4AE));
+      hat(0.2, 0.33, 0.26, 0.12, steel);
+      hat(0.33, 0.37, 0.12, 0.04, steel);
+      b(at(-0.05, 0, up + 0.44), 0.14, 0.025, 0.08, const Color(0xFFE53935));
+    case Hat.starry:
+      // A tall pointy hat with a gold star on it.
+      hat(0.1, 0.13, 0.36, 0.34, k.coat);
+      hat(0.13, 0.19, 0.235, 0.225, k.trim);
+      hat(0.19, 0.62, 0.225, 0.02, k.coat);
+      b(at(0.2, 0, up + 0.3), 0.02, 0.035, 0.035, _brass);
+    case Hat.straw:
+      hat(0.1, 0.13, 0.42, 0.4, const Color(0xFFE6C35C));
+      hat(0.13, 0.18, 0.225, 0.225, const Color(0xFFC0392B));
+      hat(0.18, 0.32, 0.225, 0.17, const Color(0xFFF0D27A));
     case Hat.police:
       hat(0.1, 0.13, 0.29, 0.27, kDark);
       hat(0.13, 0.36, 0.25, 0.2, k.coat);

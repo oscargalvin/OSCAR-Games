@@ -86,6 +86,26 @@ class SaveService {
   Future<void> saveDetectiveStyle(List<int> style) =>
       _prefs.setStringList('detective_style', [for (final n in style) '$n']);
 
+  /// Who has been in your last few cases, newest last, so new cases can use
+  /// different people.
+  List<String> get detectivePastThieves =>
+      _prefs.getStringList('detective_past_thieves') ?? const [];
+  List<String> get detectivePastSuspects =>
+      _prefs.getStringList('detective_past_suspects') ?? const [];
+
+  Future<void> saveDetectiveCast(String thief, List<String> suspects) async {
+    List<String> newest(List<String> l) =>
+        l.sublist(l.length > 30 ? l.length - 30 : 0);
+    final thieves = newest([...detectivePastThieves, thief]);
+    final seen = newest([
+      for (final s in detectivePastSuspects)
+        if (!suspects.contains(s)) s,
+      ...suspects,
+    ]);
+    await _prefs.setStringList('detective_past_thieves', thieves);
+    await _prefs.setStringList('detective_past_suspects', seen);
+  }
+
   // --- Game High Scores ---
 
   Future<void> saveHighScore(String gameId, int score) async {

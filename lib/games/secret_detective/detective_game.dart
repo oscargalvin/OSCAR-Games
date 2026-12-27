@@ -61,11 +61,7 @@ const List<String> _nothing = [
 class DetectiveGameState extends State<DetectiveGameScreen>
     with SingleTickerProviderStateMixin, FullScreenGame {
   late final int seed = widget.seed ?? Random().nextInt(1 << 30);
-  late DetectiveCase game = DetectiveCase.make(
-    place: widget.place,
-    difficulty: widget.difficulty,
-    seed: seed,
-  );
+  late final DetectiveCase game;
   late final Random _rnd = Random(seed);
   final ValueNotifier<double> _clock = ValueNotifier(0);
   final TextEditingController _notes = TextEditingController();
@@ -111,6 +107,22 @@ class DetectiveGameState extends State<DetectiveGameScreen>
   @override
   void initState() {
     super.initState();
+    // A set seed always makes the same mystery. Otherwise, leave out the
+    // people from your last few cases.
+    final save = SaveService.instance;
+    final fresh = widget.seed == null;
+    game = DetectiveCase.make(
+      place: widget.place,
+      difficulty: widget.difficulty,
+      seed: seed,
+      pastThieves: fresh ? save.detectivePastThieves : const [],
+      pastSuspects: fresh ? save.detectivePastSuspects : const [],
+    );
+    if (fresh) {
+      save.saveDetectiveCast(game.thief.who.id, [
+        for (final p in game.people) p.who.id,
+      ]);
+    }
     _ticker = createTicker(_tick)..start();
   }
 
@@ -1556,7 +1568,12 @@ class _RoomPainter extends CustomPainter {
       if (st.blocks(s, o)) continue;
       final at = s.project(V3(o.dx, o.dy, 2.12 * lookOf(p.who).size + 0.12));
       if (at == null) continue;
-      final hat = lookOf(p.who).hat == Hat.chef || lookOf(p.who).hat == Hat.top;
+      final hat = const {
+        Hat.chef,
+        Hat.top,
+        Hat.helmet,
+        Hat.starry,
+      }.contains(lookOf(p.who).hat);
       _name(canvas, at - Offset(0, hat ? 16 : 0), p.who.name, p.crossedOff);
     }
   }

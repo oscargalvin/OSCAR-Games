@@ -196,6 +196,106 @@ const List<Suspect> kSuspects = [
     itemHint: 'It has a little spanner drawn on it.',
     secret: 'My robots are just HAMSTERS in tins! They get paid in seeds!',
   ),
+  Suspect(
+    id: 'pete',
+    name: 'Postie Pete',
+    job: 'Speedy postman',
+    hair: 'red',
+    hello: 'Special delivery! Oh. It is only you.',
+    item: 'Pillow armour',
+    itemHint: 'It has stamps stuck on it, and tiny bite marks.',
+    secret: 'I am scared of tiny DOGS! I wear pillows under my uniform!',
+  ),
+  Suspect(
+    id: 'bling',
+    name: 'Baroness Bling',
+    job: 'Richest lady in town',
+    hair: 'blonde',
+    hello: 'Do not stand so close. You will dim my sparkle.',
+    item: 'Bag of plastic jewels',
+    itemHint: 'The label says "Won at the fair". It smells of fancy hand cream.',
+    secret: 'My jewels are PLASTIC! I won them throwing balls at coconuts!',
+  ),
+  Suspect(
+    id: 'clank',
+    name: 'Sir Clankalot',
+    job: 'Brave knight',
+    hair: 'blonde',
+    hello: 'Halt! Who goes... oh, hello there.',
+    item: 'Squeaky toy sword',
+    itemHint: 'It has been polished until it shines. It goes SQUEAK.',
+    secret: 'My sword is a SQUEAKY TOY! Real ones are far too pointy!',
+  ),
+  Suspect(
+    id: 'mystic',
+    name: 'Madame Mystic',
+    job: 'Fortune teller',
+    hair: 'black',
+    hello: 'I have been expecting you. Or somebody like you.',
+    item: 'Phone full of weather apps',
+    itemHint: 'The phone case has stars and moons all over it.',
+    secret: 'I cannot see the future! I just look it up on my PHONE!',
+  ),
+  Suspect(
+    id: 'turnip',
+    name: 'Farmer Turnip',
+    job: 'Prize-winning farmer',
+    hair: 'red',
+    hello: 'Mornin\'! Mind the mud on them boots.',
+    item: 'Supermarket shopping bag',
+    itemHint: 'It is full of turnips, with a bit of straw.',
+    secret: 'I do not grow my turnips! I buy them at the SUPERMARKET!',
+  ),
+  Suspect(
+    id: 'bella',
+    name: 'Bella Ballerina',
+    job: 'Graceful dancer',
+    hair: 'blonde',
+    hello: 'Shhh. I am balancing.',
+    item: 'Muddy football boots',
+    itemHint: 'Somebody has tied them with pink ribbons.',
+    secret: 'I sneak out to play FOOTBALL! In the mud! I LOVE mud!',
+  ),
+  Suspect(
+    id: 'major',
+    name: 'Major Bristle',
+    job: 'Very old soldier',
+    hair: 'white',
+    hello: 'Stand up straight, detective! Chop chop!',
+    item: 'Box of spare moustaches',
+    itemHint: 'There is a shiny medal pinned to the box.',
+    secret: 'My moustache is STUCK ON! I have one for every day of the week!',
+  ),
+  Suspect(
+    id: 'rocky',
+    name: 'Rocky Riff',
+    job: 'Loud rock star',
+    hair: 'black',
+    hello: 'HELLO DETECTIVE! ARE YOU READY TO ROCK?',
+    item: 'Half-knitted bobble hat',
+    itemHint: 'There is a guitar pick stuck in the wool.',
+    secret: 'I am not wild at all! I stay in and do KNITTING!',
+  ),
+  Suspect(
+    id: 'judge',
+    name: 'Judge Grumble',
+    job: 'Grumpy judge',
+    hair: 'white',
+    hello: 'Order! ORDER! Yes, what is it?',
+    item: 'Giant book of knock-knock jokes',
+    itemHint: 'Somebody has stamped "GUILTY" on all the bad ones.',
+    secret: 'I love KNOCK-KNOCK jokes! I tell them to my wig!',
+  ),
+  Suspect(
+    id: 'coach',
+    name: 'Coach Whistle',
+    job: 'Sporty coach',
+    hair: 'red',
+    hello: 'Knees up! Faster! Oh, are you not here to run?',
+    item: 'Box of 24 doughnuts',
+    itemHint: 'There is a whistle in with the sprinkles.',
+    secret: 'I have never done a star jump! I hide and eat DOUGHNUTS!',
+  ),
 ];
 
 /// A place where a treasure has been stolen.
@@ -460,21 +560,53 @@ class DetectiveCase {
       if (clues.every((c) => p.traits[c.trait] == c.value)) p,
   ];
 
+  /// How many games' worth of names to remember.
+  static const int memory = 12;
+
+  /// Picks the thief (first) and the other suspects. People from your last
+  /// few games stay at home, so it's somebody different every time. The past
+  /// lists have the newest names last.
+  static List<Suspect> pickCast(
+    Random rnd,
+    int count,
+    List<String> pastThieves,
+    List<String> pastSuspects,
+  ) {
+    List<String> last(List<String> l, int n) => l.sublist(max(0, l.length - n));
+    final everybody = [...kSuspects]..shuffle(rnd);
+    final oldThieves = last(pastThieves, memory);
+    final lastGame = last(pastSuspects, 4 + 2);
+    final thief = everybody.firstWhere(
+      (s) => !oldThieves.contains(s.id) && !lastGame.contains(s.id),
+    );
+    // Strangers first, then whoever you saw longest ago.
+    final seen = last(pastSuspects, memory);
+    final rest = [
+      for (final s in everybody)
+        if (s != thief && !seen.contains(s.id)) s,
+      for (final id in seen)
+        for (final s in everybody)
+          if (s != thief && s.id == id) s,
+    ];
+    return [thief, ...rest.toSet().take(count - 1)];
+  }
+
   /// Makes up a new mystery. Real clues always point at just one person.
   factory DetectiveCase.make({
     required CasePlace place,
     int difficulty = 0,
     int? seed,
+    List<String> pastThieves = const [],
+    List<String> pastSuspects = const [],
   }) {
     final rnd = Random(seed);
     final count = 4 + difficulty;
     T pick<T>(List<T> l) => l[rnd.nextInt(l.length)];
 
-    late List<Suspect> cast;
     late List<Map<Trait, String>> traits;
     late List<Clue> real;
+    final cast = pickCast(rnd, count, pastThieves, pastSuspects);
     while (true) {
-      cast = ([...kSuspects]..shuffle(rnd)).take(count).toList();
       traits = [
         for (final s in cast)
           {

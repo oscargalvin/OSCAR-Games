@@ -126,6 +126,126 @@ const Map<String, List<Chat>> kChats = {
       'Is it warm?', 'Only when it is ringing, dear.',
     ),
   ],
+  'pete': [
+    Chat(
+      'I once delivered a whole hippo. First class.',
+      'Did it fit?', 'Not through the letterbox. We had to push.',
+      'Where did it go?', 'To a very surprised lady called Joan.',
+    ),
+    Chat(
+      'Guess how many letters are in my bag?',
+      'A hundred?', 'No! Twenty-six. A to Z! Ha ha ha!',
+      'The whole alphabet', 'Oh. You have heard that one before.',
+    ),
+  ],
+  'bling': [
+    Chat(
+      'I had to buy a second house for all my shoes.',
+      'How many shoes?', 'Nobody knows, darling. We lost count at the gold ones.',
+      'Can I borrow some?', 'You may LOOK at one. Through a window.',
+    ),
+    Chat(
+      'I only drink water that has been sung to.',
+      'Which song?', 'Happy Birthday. The water loves it.',
+      'Mine is from a tap', 'A TAP? How terribly brave of you.',
+    ),
+  ],
+  'clank': [
+    Chat(
+      'I once rescued a dragon from a princess.',
+      'The other way round?', 'No. She was terrifying. The dragon cried.',
+      'Well done you!', 'Thank you. We play chess on Fridays.',
+    ),
+    Chat(
+      'It takes me two hours to get dressed.',
+      'What if you need a wee?', 'We do not talk about the wees.',
+      'That is a lot of tin', 'Yes. And I get very loud when it rains.',
+    ),
+  ],
+  'mystic': [
+    Chat(
+      'I see... I see... a biscuit in your future.',
+      'What kind?', 'The mist is clearing... it is a custard cream!',
+      'When?', 'Soon. Unless I eat it first.',
+    ),
+    Chat(
+      'The stars say you are very clever.',
+      'They are right!', 'They also say you are very modest.',
+      'What else do they say?', 'Twinkle, mostly.',
+    ),
+  ],
+  'turnip': [
+    Chat(
+      'My best cow can moo the alphabet.',
+      'All of it?', 'She gets as far as M.',
+      'I need to hear that', 'You will need a lot of time. And a hat.',
+    ),
+    Chat(
+      'What do you call a sheep with no legs?',
+      'A cloud!', 'HA! You are cleverer than you look!',
+      'I give up', 'A CLOUD! Oh, I do make myself laugh.',
+    ),
+  ],
+  'bella': [
+    Chat(
+      'I can stand on one toe for a whole hour.',
+      'Which toe?', 'Kevin. He is the strong one.',
+      'Does it hurt?', 'Only for Kevin.',
+    ),
+    Chat(
+      'Life is better if you twirl.',
+      '*does a twirl*', 'Beautiful! Though you did kick a lamp.',
+      'I get dizzy', 'Me too! The trick is to fall over GRACEFULLY.',
+    ),
+  ],
+  'major': [
+    Chat(
+      'In my day we walked to school through a swamp!',
+      'Every day?', 'Twice on Sundays! And there was no school!',
+      'Were there crocodiles?', 'One. He was the head teacher.',
+    ),
+    Chat(
+      'I have forty-two medals, you know.',
+      'What are they for?', 'Mostly marching. One is for eating a pie.',
+      'They look heavy', 'They ARE. I have not stood up fast since 1974.',
+    ),
+  ],
+  'rocky': [
+    Chat(
+      'MY LAST SONG WAS SO LOUD IT WOKE UP A FISH!',
+      'WHAT?', 'I SAID IT WOKE UP A... oh, you are joking. Good one.',
+      'Was the fish cross?', 'He plays the drums for us now.',
+    ),
+    Chat(
+      'Want to be in my band?',
+      'Yes! On guitar!', 'Sorry, all we need is somebody on triangle.',
+      'I can only burp', 'Perfect! You are our new singer!',
+    ),
+  ],
+  'judge': [
+    Chat(
+      'I find this room GUILTY of being too cold!',
+      'Can I have a blanket?', 'Blanket... GRANTED! *bangs hammer*',
+      'You are very grumpy', 'I am NOT grumpy! This is my happy face!',
+    ),
+    Chat(
+      'My wig is three hundred years old.',
+      'It looks it', 'ORDER! ...But yes. It has a mouse in it.',
+      'Can I try it on?', 'You may not. The mouse is asleep.',
+    ),
+  ],
+  'coach': [
+    Chat(
+      'Drop and give me ten!',
+      'Ten what?', 'Ten... compliments! I have had a hard day.',
+      '*does ten press-ups*', 'WOW. Nobody has ever actually done it before.',
+    ),
+    Chat(
+      'There is no I in team!',
+      'There is a ME though', 'Hang on. T, E, A, M... Well I never!',
+      'There is a TEA', 'Oh lovely. Milk and two sugars please.',
+    ),
+  ],
 };
 
 /// What the others say about somebody. Only gossip, so it isn't evidence!
@@ -140,4 +260,14 @@ const Map<String, String> kGossip = {
   'zoom': 'Zoe Zoom? So fast! But she came here on the BUS.',
   'magnus': 'Magnus? He did a brilliant trick. Then he did it again. And again.',
   'gadget': 'Granny Gadget? Her robots are amazing. Why do they smell of sawdust?',
+  'pete': 'Postie Pete? Very quick. Even quicker when he hears a woof!',
+  'bling': 'Baroness Bling? So sparkly! But one of her diamonds bounced.',
+  'clank': 'Sir Clankalot? Very brave. But I am sure I heard his sword squeak.',
+  'mystic': 'Madame Mystic? She knows everything! She does stare into her lap a lot.',
+  'turnip': 'Farmer Turnip? Lovely turnips. They all come with a barcode.',
+  'bella': 'Bella Ballerina? So graceful! And so... muddy?',
+  'major': 'Major Bristle? Fine chap. His moustache was on upside down yesterday.',
+  'rocky': 'Rocky Riff? Very loud. But he was in bed by eight with a ball of wool.',
+  'judge': 'Judge Grumble? Never smiles. But I heard giggling in that office.',
+  'coach': 'Coach Whistle? Very sporty. There is always sugar on that whistle.',
 };

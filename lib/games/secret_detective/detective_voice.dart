@@ -13,6 +13,16 @@ const Map<String, (double, double)> _voices = {
   'zoom': (1.3, 1.4),
   'magnus': (0.4, 0.85),
   'gadget': (1.75, 0.95),
+  'pete': (1.15, 1.25),
+  'bling': (1.5, 0.8),
+  'clank': (0.6, 1.05),
+  'mystic': (1.2, 0.75),
+  'turnip': (0.7, 0.85),
+  'bella': (1.7, 1.1),
+  'major': (0.45, 1.15),
+  'rocky': (0.85, 1.3),
+  'judge': (0.55, 0.8),
+  'coach': (1.25, 1.3),
 };
 
 /// Says [line] out loud in a suspect's voice, if this device can.

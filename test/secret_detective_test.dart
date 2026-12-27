@@ -264,6 +264,11 @@ void main() {
     }
     await tap('notebook_close');
     await tap('accuse');
+    await t.dragUntilVisible(
+      find.byKey(Key('accuse_${st.game.thief.who.id}')),
+      find.byType(ListView),
+      const Offset(0, -120),
+    );
     await tap('accuse_${st.game.thief.who.id}');
     // The police officer does the rest.
     await wait(150);
@@ -341,12 +346,64 @@ void main() {
       if (seed == 0) {
         final innocent = st.game.people.firstWhere((p) => !p.thief);
         await tap('accuse');
+        await t.dragUntilVisible(
+          find.byKey(Key('accuse_${innocent.who.id}')),
+          find.byType(ListView),
+          const Offset(0, -120),
+        );
         await tap('accuse_${innocent.who.id}');
         await wait(150);
         expect(find.text('WRONG PERSON!'), findsOneWidget);
         expect(SaveService.instance.getHighScore(kDetectiveId), 0);
       }
     }
+    await t.pumpWidget(const SizedBox());
+  });
+
+  test('different people every game', () async {
+    SharedPreferences.setMockInitialValues({});
+    await SaveService.instance.init();
+    final save = SaveService.instance;
+    for (var level = 0; level < 3; level++) {
+      final thieves = <String>[];
+      var last = <String>{};
+      for (var n = 0; n < 200; n++) {
+        final g = DetectiveCase.make(
+          place: kPlaces[0],
+          difficulty: level,
+          pastThieves: save.detectivePastThieves,
+          pastSuspects: save.detectivePastSuspects,
+        );
+        final who = [for (final p in g.people) p.who.id];
+        expect(who.toSet().length, 4 + level);
+        await save.saveDetectiveCast(g.thief.who.id, who);
+        // Nobody from the last game, and no thief from the last 12.
+        if (n > 0) expect(last.intersection(who.toSet()), isEmpty);
+        expect(thieves.reversed.take(12).contains(g.thief.who.id), false);
+        thieves.add(g.thief.who.id);
+        last = who.toSet();
+      }
+      // Everybody gets a go at being the thief.
+      expect(thieves.toSet().length, kSuspects.length);
+    }
+  });
+
+  testWidgets('playing the same place twice brings new people', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    await SaveService.instance.init();
+    final casts = <Set<String>>[];
+    for (var n = 0; n < 4; n++) {
+      await t.pumpWidget(
+        MaterialApp(
+          home: DetectiveGameScreen(key: ValueKey(n), place: kPlaces[0]),
+        ),
+      );
+      await t.pump();
+      final st = t.state<DetectiveGameState>(find.byType(DetectiveGameScreen));
+      casts.add({for (final p in st.game.people) p.who.id});
+    }
+    expect(casts[0].union(casts[1]).union(casts[2]).length, 12);
+    expect(casts[3].intersection(casts[2]), isEmpty);
     await t.pumpWidget(const SizedBox());
   });
 
